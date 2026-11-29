@@ -71,7 +71,7 @@ func TestServiceCarriesImageMessageFromWebSocketToRESTReply(t *testing.T) {
 		ServerVersion: "test", UserAgent: "bridge-test",
 		APIKeyLoader: func() (string, error) { return "test-key", nil },
 		HTTPClient:   httpClient, MediaHTTPClient: httpClient,
-		PingInterval: time.Hour, PingTimeout: time.Second,
+		HeartbeatTimeout: time.Second,
 		WebSocketDialer: func(_ context.Context, rawURL string, maxSize int, _ string) (*WebSocketConnection, error) {
 			dialed <- rawURL
 			return NewWebSocketConnection(clientConn, bufio.NewReader(clientConn), maxSize), nil

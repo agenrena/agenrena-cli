@@ -27,9 +27,8 @@ type Config struct {
 	AllowPrivateMedia bool
 	AllowHTTPMedia    bool
 	MaxBackoff        time.Duration
-	PingInterval      time.Duration
-	PingTimeout       time.Duration
 	HeartbeatInterval time.Duration
+	HeartbeatTimeout  time.Duration
 	WebSocketDialer   func(context.Context, string, int, string) (*WebSocketConnection, error)
 	RTCHelperPath     string
 	RTCTempDir        string
@@ -377,40 +376,28 @@ func (service *Service) consumeConnection(socket *WebSocketConnection) error {
 	if heartbeatInterval <= 0 {
 		heartbeatInterval = 15 * time.Second
 	}
-	pingInterval := service.config.PingInterval
-	if pingInterval <= 0 {
-		pingInterval = 20 * time.Second
+	heartbeatTimeout := service.config.HeartbeatTimeout
+	if heartbeatTimeout <= 0 {
+		heartbeatTimeout = 20 * time.Second
 	}
-	pingTimeout := service.config.PingTimeout
-	if pingTimeout <= 0 {
-		pingTimeout = 20 * time.Second
-	}
-	pingDone := make(chan struct{})
-	defer close(pingDone)
+	heartbeatDone := make(chan struct{})
+	defer close(heartbeatDone)
 	go func() {
-		ticker := time.NewTicker(pingInterval)
-		defer ticker.Stop()
 		heartbeats := time.NewTicker(heartbeatInterval)
 		defer heartbeats.Stop()
 		for {
 			select {
 			case <-heartbeats.C:
-				heartbeatCtx, cancel := context.WithTimeout(service.ctx, pingTimeout)
+				heartbeatCtx, cancel := context.WithTimeout(service.ctx, heartbeatTimeout)
 				err := socket.SendJSON(heartbeatCtx, map[string]string{"type": "heartbeat"})
 				cancel()
 				if err != nil {
+					log.Printf("bridge heartbeat send failed at=%s", time.Now().UTC().Format(time.RFC3339Nano))
 					_ = socket.Close()
 					return
 				}
-			case <-ticker.C:
-				pingCtx, cancel := context.WithTimeout(service.ctx, pingTimeout)
-				err := socket.Ping(pingCtx)
-				cancel()
-				if err != nil {
-					_ = socket.Close()
-					return
-				}
-			case <-pingDone:
+				log.Printf("bridge heartbeat sent sent_at=%s", time.Now().UTC().Format(time.RFC3339Nano))
+			case <-heartbeatDone:
 				return
 			case <-service.ctx.Done():
 				return
@@ -418,7 +405,7 @@ func (service *Service) consumeConnection(socket *WebSocketConnection) error {
 		}
 	}()
 	for {
-		readCtx, cancel := context.WithTimeout(service.ctx, pingInterval+pingTimeout)
+		readCtx, cancel := context.WithTimeout(service.ctx, heartbeatInterval+heartbeatTimeout)
 		raw, err := socket.ReceiveEvent(readCtx)
 		cancel()
 		if err != nil {

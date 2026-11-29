@@ -102,7 +102,7 @@ func TestServiceCarriesCallEventsFromWebSocket(t *testing.T) {
 	service := &Service{
 		ctx:    context.Background(),
 		notify: func(event Event) { events <- event },
-		config: Config{PingInterval: time.Hour},
+		config: Config{HeartbeatInterval: time.Hour},
 	}
 	socket := NewWebSocketConnection(clientConn, bufio.NewReader(clientConn), 2*1024*1024)
 	done := make(chan error, 1)

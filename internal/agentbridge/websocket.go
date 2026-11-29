@@ -345,14 +345,6 @@ func (socket *WebSocketConnection) sendFrameContext(ctx context.Context, opcode 
 	return err
 }
 
-func (socket *WebSocketConnection) Ping(ctx context.Context) error {
-	var probe [4]byte
-	if _, err := rand.Read(probe[:]); err != nil {
-		return err
-	}
-	return socket.sendFrameContext(ctx, 0x9, probe[:])
-}
-
 func (socket *WebSocketConnection) SendJSON(ctx context.Context, value any) error {
 	payload, err := json.Marshal(value)
 	if err != nil {

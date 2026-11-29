@@ -58,11 +58,19 @@ The Bridge sends an application heartbeat (`{"type":"heartbeat"}`) every 15
 seconds, independently of Agent task execution and inbound message processing.
 The server refreshes its 45-second Redis presence TTL and replies with
 `{"type":"heartbeat_ack"}`. The Bridge consumes this control reply internally;
-it is never emitted as `messages/received`. Protocol Ping/Pong remains enabled
-but does not refresh application presence. Presence means the Bridge is connected,
+it is never emitted as `messages/received`. The Bridge does not send periodic
+WebSocket Ping frames; it still replies to server Ping frames with Pong as required
+by the protocol. Presence means the Bridge is connected,
 not that the Agent can successfully execute a task. Heartbeat write failures,
 receive timeouts, and server close code `4009` (expired or superseded connection)
 use the existing reconnect flow. Only one active Bridge per Agent should be run.
+
+Each successful heartbeat write logs `bridge heartbeat sent sent_at=<UTC RFC3339 timestamp>`
+to stderr (captured in `bridge.log` by the Codex bridge daemon). This records when
+the write completed, not when the server acknowledged it. Failed writes log
+`bridge heartbeat send failed at=<UTC RFC3339 timestamp>` before reconnecting.
+The default heartbeat write timeout is 20 seconds; the receive timeout is the
+heartbeat interval plus that timeout (35 seconds by default).
 
 Temporary WebSocket failures do not end the process. The CLI reconnects and
 emits status notifications. A terminal failure after initialization produces a

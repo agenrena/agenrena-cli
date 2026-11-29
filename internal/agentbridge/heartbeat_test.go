@@ -3,7 +3,9 @@ package agentbridge
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -120,7 +122,7 @@ func startHeartbeatConsumer(t *testing.T, notify func(Event)) net.Conn {
 	ctx, cancel := context.WithCancel(context.Background())
 	service := &Service{
 		ctx: ctx, notify: notify, media: NewMediaStore(t.TempDir()),
-		config: Config{HeartbeatInterval: 10 * time.Millisecond, PingInterval: time.Hour, PingTimeout: time.Second},
+		config: Config{HeartbeatInterval: 10 * time.Millisecond, HeartbeatTimeout: time.Second},
 	}
 	done := make(chan struct{})
 	go func() {
@@ -147,6 +149,84 @@ func expectHeartbeat(t *testing.T, server net.Conn) {
 	raw := readClientFramePayload(server)
 	if err := json.Unmarshal(raw, &payload); err != nil || payload["type"] != "heartbeat" {
 		t.Fatalf("expected heartbeat, got %q (err=%v)", raw, err)
+	}
+}
+
+type heartbeatLogWriter chan string
+
+func (writer heartbeatLogWriter) Write(data []byte) (int, error) {
+	writer <- string(data)
+	return len(data), nil
+}
+
+func TestHeartbeatLogsSuccessfulSendTime(t *testing.T) {
+	entries := make(heartbeatLogWriter, 32)
+	previous := log.Writer()
+	log.SetOutput(entries)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	server := startHeartbeatConsumer(t, nil)
+	started := time.Now()
+	for i := 0; i < 3; i++ {
+		expectHeartbeat(t, server)
+		select {
+		case entry := <-entries:
+			_, timestamp, ok := strings.Cut(entry, "bridge heartbeat sent sent_at=")
+			if !ok {
+				t.Fatalf("unexpected heartbeat log: %q", entry)
+			}
+			sentAt, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(timestamp))
+			if err != nil || sentAt.Before(started) || sentAt.After(time.Now()) {
+				t.Fatalf("invalid heartbeat send timestamp: %q (%v)", timestamp, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("successful heartbeat was not logged")
+		}
+	}
+}
+
+func TestHeartbeatAckKeepsConnectionAliveUntilReceiveTimeout(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	service := &Service{
+		ctx: context.Background(),
+		config: Config{
+			HeartbeatInterval: 10 * time.Millisecond,
+			HeartbeatTimeout:  100 * time.Millisecond,
+		},
+	}
+	done := make(chan error, 1)
+	go func() { done <- service.consumeConnection(NewWebSocketConnection(client, nil, 4096)) }()
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	// Acks alone keep the connection alive beyond its 110 ms receive timeout.
+	for until := time.Now().Add(250 * time.Millisecond); time.Now().Before(until); {
+		expectHeartbeat(t, server)
+		writeServerFrame(server, true, 0x1, []byte(`{"type":"heartbeat_ack"}`))
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("connection ended despite heartbeat acks: %v", err)
+	default:
+	}
+	// Continue accepting writes, but stop acknowledging to exercise receive expiry.
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for {
+			var frame [4096]byte
+			if _, err := server.Read(frame[:]); err != nil {
+				return
+			}
+		}
+	}()
+	defer func() { _ = server.Close(); <-drained }()
+	select {
+	case err := <-done:
+		if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+			t.Fatalf("expected receive timeout, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("connection did not expire after heartbeat acks stopped")
 	}
 }
 
@@ -193,8 +273,8 @@ func TestHeartbeatResumesAfterPresenceCloseReconnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	dialed := make(chan struct{}, 1)
 	service := NewService(Config{
-		HeartbeatInterval: 10 * time.Millisecond, PingInterval: time.Hour,
-		PingTimeout: time.Second, MaxBackoff: time.Millisecond,
+		HeartbeatInterval: 10 * time.Millisecond,
+		HeartbeatTimeout:  time.Second, MaxBackoff: time.Millisecond,
 		WebSocketDialer: func(context.Context, string, int, string) (*WebSocketConnection, error) {
 			dialed <- struct{}{}
 			return NewWebSocketConnection(secondClient, nil, 4096), nil
