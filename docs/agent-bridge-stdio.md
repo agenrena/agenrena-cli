@@ -54,6 +54,16 @@ Before initialization, only `initialize` and `shutdown` are valid. A second
 `initialize` request is invalid. The CLI may emit `bridge/status`
 notifications while initialization is pending.
 
+The Bridge sends an application heartbeat (`{"type":"heartbeat"}`) every 15
+seconds, independently of Agent task execution and inbound message processing.
+The server refreshes its 45-second Redis presence TTL and replies with
+`{"type":"heartbeat_ack"}`. The Bridge consumes this control reply internally;
+it is never emitted as `messages/received`. Protocol Ping/Pong remains enabled
+but does not refresh application presence. Presence means the Bridge is connected,
+not that the Agent can successfully execute a task. Heartbeat write failures,
+receive timeouts, and server close code `4009` (expired or superseded connection)
+use the existing reconnect flow. Only one active Bridge per Agent should be run.
+
 Temporary WebSocket failures do not end the process. The CLI reconnects and
 emits status notifications. A terminal failure after initialization produces a
 `fatal` status and a non-zero process exit. End-of-file on stdin means the

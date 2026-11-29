@@ -299,8 +299,24 @@ func (socket *WebSocketConnection) readFrame() (bool, byte, []byte, error) {
 }
 
 func (socket *WebSocketConnection) sendFrame(opcode byte, payload []byte) error {
+	return socket.sendFrameContext(context.Background(), opcode, payload)
+}
+
+func (socket *WebSocketConnection) sendFrameContext(ctx context.Context, opcode byte, payload []byte) error {
 	socket.writeMu.Lock()
 	defer socket.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Heartbeats and turn updates can write concurrently. Set the deadline under
+	// the same lock as the frame so another writer cannot replace it mid-write.
+	deadline := time.Now().Add(20 * time.Second)
+	if requested, ok := ctx.Deadline(); ok && requested.Before(deadline) {
+		deadline = requested
+	}
+	if err := socket.conn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
 	if len(payload) > socket.maxSize {
 		return fmt.Errorf("WebSocket outbound frame is too large")
 	}
@@ -330,16 +346,11 @@ func (socket *WebSocketConnection) sendFrame(opcode byte, payload []byte) error 
 }
 
 func (socket *WebSocketConnection) Ping(ctx context.Context) error {
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = socket.conn.SetWriteDeadline(deadline)
-	} else {
-		_ = socket.conn.SetWriteDeadline(noDeadline)
-	}
 	var probe [4]byte
 	if _, err := rand.Read(probe[:]); err != nil {
 		return err
 	}
-	return socket.sendFrame(0x9, probe[:])
+	return socket.sendFrameContext(ctx, 0x9, probe[:])
 }
 
 func (socket *WebSocketConnection) SendJSON(ctx context.Context, value any) error {
@@ -347,19 +358,20 @@ func (socket *WebSocketConnection) SendJSON(ctx context.Context, value any) erro
 	if err != nil {
 		return err
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = socket.conn.SetWriteDeadline(deadline)
-	} else {
-		_ = socket.conn.SetWriteDeadline(noDeadline)
-	}
-	return socket.sendFrame(0x1, payload)
+	return socket.sendFrameContext(ctx, 0x1, payload)
 }
 
 func (socket *WebSocketConnection) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	// Enforce the close timeout even while waiting for closeMu or writeMu.
+	// Closing the transport unblocks any in-flight read or write.
+	stop := context.AfterFunc(ctx, func() { _ = socket.conn.Close() })
+	defer stop()
+
 	socket.closeMu.Lock()
 	if !socket.closeSent {
-		_ = socket.conn.SetWriteDeadline(time.Now().Add(time.Second))
-		_ = socket.sendFrame(0x8, []byte{0x03, 0xe8})
+		_ = socket.sendFrameContext(ctx, 0x8, []byte{0x03, 0xe8})
 		socket.closeSent = true
 	}
 	socket.closeMu.Unlock()

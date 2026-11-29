@@ -29,6 +29,7 @@ type Config struct {
 	MaxBackoff        time.Duration
 	PingInterval      time.Duration
 	PingTimeout       time.Duration
+	HeartbeatInterval time.Duration
 	WebSocketDialer   func(context.Context, string, int, string) (*WebSocketConnection, error)
 	RTCHelperPath     string
 	RTCTempDir        string
@@ -372,6 +373,10 @@ func (service *Service) dialWebSocket(ctx context.Context, rawURL string) (*WebS
 }
 
 func (service *Service) consumeConnection(socket *WebSocketConnection) error {
+	heartbeatInterval := service.config.HeartbeatInterval
+	if heartbeatInterval <= 0 {
+		heartbeatInterval = 15 * time.Second
+	}
 	pingInterval := service.config.PingInterval
 	if pingInterval <= 0 {
 		pingInterval = 20 * time.Second
@@ -385,8 +390,18 @@ func (service *Service) consumeConnection(socket *WebSocketConnection) error {
 	go func() {
 		ticker := time.NewTicker(pingInterval)
 		defer ticker.Stop()
+		heartbeats := time.NewTicker(heartbeatInterval)
+		defer heartbeats.Stop()
 		for {
 			select {
+			case <-heartbeats.C:
+				heartbeatCtx, cancel := context.WithTimeout(service.ctx, pingTimeout)
+				err := socket.SendJSON(heartbeatCtx, map[string]string{"type": "heartbeat"})
+				cancel()
+				if err != nil {
+					_ = socket.Close()
+					return
+				}
 			case <-ticker.C:
 				pingCtx, cancel := context.WithTimeout(service.ctx, pingTimeout)
 				err := socket.Ping(pingCtx)
@@ -415,6 +430,9 @@ func (service *Service) consumeConnection(socket *WebSocketConnection) error {
 		var payload map[string]any
 		if json.Unmarshal(raw, &payload) != nil || payload == nil {
 			log.Printf("ignored a non-JSON or non-object Agenrena WebSocket event")
+			continue
+		}
+		if valueString(payload["type"]) == "heartbeat_ack" {
 			continue
 		}
 		callEvent, handled, err := normalizeCallEvent(payload)
