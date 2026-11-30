@@ -260,3 +260,38 @@ func uploadPUT(ctx context.Context, uploadURL string, contentType string, conten
 	}
 	return nil
 }
+
+// postMultipart sends a file to an authenticated Agenrena API endpoint.
+func (c *APIClient) postMultipart(ctx context.Context, endpoint string, fields map[string]string, fileName string, content []byte, out any) error {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for key, value := range fields {
+		if err := writer.WriteField(key, value); err != nil {
+			return err
+		}
+	}
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(content); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpointURL(endpoint), &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "agenrena-cli/"+buildinfo.Version)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return wrapError("NETWORK_ERROR", "background upload failed", err)
+	}
+	defer resp.Body.Close()
+	return decodeAPIResponse(resp, out)
+}

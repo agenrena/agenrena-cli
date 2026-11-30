@@ -29,6 +29,8 @@ func runCardThemes(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "drafts":
 		return cardThemeDrafts(ctx, args[1:])
+	case "upload-background":
+		return cardThemeUploadBackground(ctx, args[1:])
 	case "update":
 		return cardThemeUpdate(ctx, args[1:])
 	default:
@@ -113,7 +115,7 @@ func chatThemeUpdate(ctx context.Context, args []string) error {
 }
 
 func chatThemeUploadBackground(ctx context.Context, args []string) error {
-	opts, err := parseChatBackgroundUploadArgs(args)
+	opts, err := parseThemeBackgroundUploadArgs(args)
 	if err != nil {
 		return err
 	}
@@ -241,7 +243,7 @@ func parseThemeFileUpdateArgs(args []string) (*cardThemeUpdateOptions, error) {
 	return opts, nil
 }
 
-func parseChatBackgroundUploadArgs(args []string) (*chatBackgroundUploadOptions, error) {
+func parseThemeBackgroundUploadArgs(args []string) (*chatBackgroundUploadOptions, error) {
 	opts := &chatBackgroundUploadOptions{}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {

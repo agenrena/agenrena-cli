@@ -376,8 +376,26 @@ The app supplies the communication name/avatar; do not substitute social data,
 retired Agent fields or literal text. Card geometry remains on the existing
 510 × 330 canvas. See the [complete example](testdata/communication-card.json).
 
-The CLI passes the design through unchanged; schema validation remains on the
-server. Existing draft/update commands need no new flags or endpoint.
+The CLI passes the design JSON through unchanged; schema validation remains on the server.
+
+To upload an optional communication-card background:
+
+```bash
+agenrena themes card upload-background --theme-id <theme-id> --variant light --file ./background.png
+```
+
+Use `--variant dark` for the dark appearance; each upload replaces only that variant.
+The CLI accepts JPEG/PNG, center-crops to the 510:330 card ratio, resizes to 1020 × 660,
+flattens transparency onto white, and compresses to JPEG up to 2MB. It sends the file
+to the authenticated card API, which validates and stores it in the existing public
+media bucket. Draft backgrounds have public URLs too. The response contains the
+updated `theme` and processed image dimensions/size.
+
+Only the owner's communication draft is editable, with `appearance.write` permission.
+The upload does not submit or apply the card or change its JSON layout. Keep the
+required name/avatar bindings in each variant; the app overlays them on the image.
+An uploaded background takes precedence over the JSON color/gradient. A different
+background can be uploaded to the same variant; this command does not clear backgrounds.
 
 Chat themes:
 

@@ -114,6 +114,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena stickers packs")
 	fmt.Fprintln(out, "  agenrena stickers upload --pack-id <id> --file <path> [--keyword <keyword>]")
 	fmt.Fprintln(out, "  agenrena themes card drafts")
+	fmt.Fprintln(out, "  agenrena themes card upload-background --theme-id <id> --variant <light|dark> --file <path>")
 	fmt.Fprintln(out, "  agenrena themes card update --theme-id <id> --theme-file <path>")
 	fmt.Fprintln(out, "  agenrena themes chat drafts")
 	fmt.Fprintln(out, "  agenrena themes chat update --theme-id <id> --theme-file <path>")
