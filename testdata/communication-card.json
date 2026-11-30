@@ -1,0 +1,142 @@
+{
+  "seed_color": "#2c638b",
+  "card_theme": {
+    "card_light_theme": {
+      "canvas_settings": {
+        "background_type": "color",
+        "background_value": "#cde5ff"
+      },
+      "front_elements": [
+        {
+          "element_type": "shape",
+          "shape_type": "rectangle",
+          "position": {
+            "x": 10,
+            "y": 10
+          },
+          "size": {
+            "width": 490,
+            "height": 310
+          },
+          "fill_color": "#FFFFFF",
+          "border_radius": 12
+        },
+        {
+          "element_type": "shape",
+          "shape_type": "rectangle",
+          "position": {
+            "x": 10,
+            "y": 10
+          },
+          "size": {
+            "width": 490,
+            "height": 60
+          },
+          "fill_color": "#2c638b",
+          "border_radius": 12
+        },
+        {
+          "element_type": "text",
+          "position": {
+            "x": 30,
+            "y": 15
+          },
+          "size": {
+            "width": 450,
+            "height": 40
+          },
+          "font_size": 28,
+          "font_style": [
+            "bold"
+          ],
+          "text_align": "center",
+          "text_color": "#FFFFFF",
+          "data_field_key": "profile_name"
+        },
+        {
+          "element_type": "image",
+          "position": {
+            "x": 155,
+            "y": 80
+          },
+          "size": {
+            "width": 200,
+            "height": 200
+          },
+          "scale_mode": "cover",
+          "border_radius": 100,
+          "data_field_key": "profile_photo"
+        }
+      ]
+    },
+    "card_dark_theme": {
+      "canvas_settings": {
+        "background_type": "color",
+        "background_value": "#1C1C1E"
+      },
+      "front_elements": [
+        {
+          "element_type": "shape",
+          "shape_type": "rectangle",
+          "position": {
+            "x": 10,
+            "y": 10
+          },
+          "size": {
+            "width": 490,
+            "height": 310
+          },
+          "fill_color": "#2C2C2E",
+          "border_radius": 12
+        },
+        {
+          "element_type": "shape",
+          "shape_type": "rectangle",
+          "position": {
+            "x": 10,
+            "y": 10
+          },
+          "size": {
+            "width": 490,
+            "height": 60
+          },
+          "fill_color": "#5B7C99",
+          "border_radius": 12
+        },
+        {
+          "element_type": "text",
+          "position": {
+            "x": 30,
+            "y": 15
+          },
+          "size": {
+            "width": 450,
+            "height": 40
+          },
+          "font_size": 28,
+          "font_style": [
+            "bold"
+          ],
+          "text_align": "center",
+          "text_color": "#FFFFFF",
+          "data_field_key": "profile_name"
+        },
+        {
+          "element_type": "image",
+          "position": {
+            "x": 155,
+            "y": 80
+          },
+          "size": {
+            "width": 200,
+            "height": 200
+          },
+          "scale_mode": "cover",
+          "border_radius": 100,
+          "data_field_key": "profile_photo"
+        }
+      ]
+    },
+    "card_type": "communication"
+  }
+}

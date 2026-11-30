@@ -355,23 +355,29 @@ helps catch images where a checkerboard background is part of the image itself.
 
 ## Themes
 
-Card themes:
+Communication card themes:
 
-```sh
+```bash
 agenrena themes card drafts
 agenrena themes card update --theme-id <theme-id> --theme-file ./card-theme.json
 ```
 
-`card-theme.json` may contain:
+These commands edit a human's communication card, displayed in their communication
+profile and contact-card wheel. The human creates a draft in Projects using a
+Personal identity, asks the Agent to edit it, reviews/submits it in the app, then
+selects the approved design under Communication Card Appearance. Agent cards are
+retired; Business identities no longer create card drafts.
 
-```json
-{
-  "seed_color": "#1E88E5",
-  "card_theme": {}
-}
-```
+`card-theme.json` accepts either `{ "seed_color": "...", "card_theme": { ... } }`
+or the bare `card_theme` object. The design must contain `"card_type": "communication"`
+and both `card_light_theme` and `card_dark_theme`. Each variant requires a `text`
+element bound to `profile_name` and an `image` element bound to `profile_photo`.
+The app supplies the communication name/avatar; do not substitute social data,
+retired Agent fields or literal text. Card geometry remains on the existing
+510 × 330 canvas. See the [complete example](testdata/communication-card.json).
 
-or just the `card_theme` JSON object.
+The CLI passes the design through unchanged; schema validation remains on the
+server. Existing draft/update commands need no new flags or endpoint.
 
 Chat themes:
 
