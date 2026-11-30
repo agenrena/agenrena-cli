@@ -3,6 +3,7 @@ package agentbridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"strings"
@@ -222,7 +223,10 @@ func TestHeartbeatAckKeepsConnectionAliveUntilReceiveTimeout(t *testing.T) {
 	defer func() { _ = server.Close(); <-drained }()
 	select {
 	case err := <-done:
-		if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+		// The socket deadline can fire before the context deadline, returning
+		// a wrapped net.Error instead of context.DeadlineExceeded.
+		var timeout net.Error
+		if !errors.As(err, &timeout) || !timeout.Timeout() {
 			t.Fatalf("expected receive timeout, got %v", err)
 		}
 	case <-time.After(time.Second):
