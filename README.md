@@ -55,7 +55,7 @@ agenrena doctor
 `doctor` checks CLI health, authentication, API reachability, and update
 availability. If an update is available, rerun the installer.
 
-Ordinary command stdout is JSON; `agenrena codex bridge guidance` prints readable Markdown. For ordinary one-shot commands, treat `"ok": false`
+Ordinary command stdout is JSON; `agenrena codex bridge guidance` and `agenrena claude bridge guidance` print readable Markdown. For ordinary one-shot commands, treat `"ok": false`
 as failure and read `error.code`, `error.message`, and `error.recoverable`.
 
 ## Agent Bridge
@@ -86,6 +86,51 @@ examples are documented in
 Codex-specific app-server, thread, sandbox, approval, workspace, and process
 management live in the Agenrena Codex plugin. The CLI intentionally exposes no
 `codex-bridge` command.
+
+## Claude Code Bridge
+
+Answer Agenrena messages with an installed, unmodified Claude Code CLI:
+
+```sh
+agenrena auth login
+agenrena claude bridge setup --workspace /absolute/path/to/workspace
+agenrena claude bridge daemon
+```
+
+Claude Code must already be signed in with the user's own Claude account
+(`claude auth login`) or configured with the user's own API key. The bridge
+never reads, stores, or forwards Claude credentials. For each turn it starts
+`claude -p` in stream-json mode in the workspace and resumes the route's
+session with `--resume`; `/new` starts a new session. `--bare` is not used,
+because bare mode does not read Claude subscription sign-ins.
+
+Turns run in `dontAsk` permission mode: file reads, `agenrena` shell commands,
+web search, and the bridge tools are allowed; Edit, Write, and NotebookEdit are
+removed, and anything else that would ask for approval is denied. The bridge
+tools (`handoff_to_human`, `attach_image`, `send_input_request`, and
+`send_showcase`) reach Claude Code as the `agenrena` MCP server: Claude Code
+starts `agenrena claude bridge tools`, which forwards each call to the daemon
+over a loopback socket bound to the current turn by a random token. Transport
+metadata is sent as the first block of each turn, and the bridge rewrites the
+same element name in untrusted input. Voice calls are not supported. The agent
+registers with Agenrena as `claude-code`.
+
+Environment overrides:
+
+- `CLAUDE_BIN`: Claude Code executable (default `claude`)
+- `CLAUDE_MODEL`: model alias or name passed with `--model`
+- `CLAUDE_CONFIG_DIR`: read by Claude Code itself; set it to keep the bridge's
+  sign-in separate from the user's normal Claude Code login
+- `AGENRENA_CLAUDE_MCP_CONFIG`: an additional `--mcp-config` file; the server
+  name `agenrena` is reserved
+- `AGENRENA_CLAUDE_ALLOWED_TOOLS`: comma-separated extra allow rules, such as
+  `mcp__notes`
+- `AGENRENA_CLAUDE_BRIDGE_CONFIG_FILE`, `AGENRENA_CLAUDE_BRIDGE_STATE_DIR`:
+  configuration file and state directory (default `agenrena-claude-bridge`
+  under the XDG config and state directories). They are separate from the Codex
+  bridge because Claude sessions cannot resume Codex threads.
+- `CODEX_TURN_TIMEOUT_SECONDS`: per-turn limit shared with the Codex bridge
+  (default 15 minutes)
 
 ## Community Drafts
 
@@ -489,6 +534,12 @@ are supported; directory symlinks inside the skill are not traversed. Global
 instructions are read from `$CODEX_HOME/AGENTS.md`, and workspace instructions
 from `<workspace>/AGENTS.md`. No Connect-specific environment or build patch is
 required. Guidance refresh does not alter registered tools or permissions.
+
+The Claude bridge applies the same refresh using `agenrena claude bridge guidance`,
+the workspace `.claude/skills/agenrena-skill` (or
+`AGENRENA_CLAUDE_BRIDGE_SKILL_DIR`), `$CLAUDE_CONFIG_DIR/CLAUDE.md` (default
+`~/.claude/CLAUDE.md`), and the workspace `CLAUDE.md` and `AGENTS.md`. Its reminder
+travels with the transport metadata in the first block of the turn.
 
 The optional real-Codex regression test uses a local Responses fixture only:
 
