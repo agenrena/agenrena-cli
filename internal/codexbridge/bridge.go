@@ -75,11 +75,6 @@ type agentBridgeClient struct {
 	callsEnabled bool
 }
 
-var codexSlashCommands = []agentbridge.SlashCommand{
-	{Name: "new", Description: "Start a new Codex conversation"},
-	{Name: "status", Description: "Show the current Codex session status"},
-}
-
 func startAgentBridge(settings Settings) (*agentBridgeClient, error) {
 	command := settings.AgenrenaBin
 	args := []string{"agent", "bridge", "--stdio"}
@@ -97,8 +92,8 @@ func startAgentBridge(settings Settings) (*agentBridgeClient, error) {
 func (client *agentBridgeClient) Initialize(ctx context.Context) error {
 	params := agentbridge.InitializeParams{
 		ProtocolVersion: agentBridgeProtocolVersion,
-		ClientInfo:      agentbridge.ClientInfo{Name: "agenrena-codex-bridge", Version: buildinfo.Version},
-		Agent:           agentbridge.AgentInfo{Type: "codex", SlashCommands: codexSlashCommands},
+		ClientInfo:      agentbridge.ClientInfo{Name: activeEngine.ClientName, Version: buildinfo.Version},
+		Agent:           agentbridge.AgentInfo{Type: activeEngine.AgentType, SlashCommands: engineSlashCommands()},
 		Capabilities: agentbridge.ClientCapabilities{
 			InboundMedia: true, OutboundMedia: true, Calls: client.callsEnabled, TurnUpdates: true,
 		},
@@ -948,12 +943,12 @@ func (service *bridgeService) runRuntimeCommand(message InboundMessage) (turnRes
 		if err := service.store.ClearThread(message.Route); err != nil {
 			return turnResult{}, true, err
 		}
-		return turnResult{Text: "Started a new Codex conversation. Send your next message to begin it."}, true, nil
+		return turnResult{Text: fmt.Sprintf("Started a new %s conversation. Send your next message to begin it.", activeEngine.Display)}, true, nil
 	case "/status":
 		threadID := service.store.ThreadID(message.Route)
-		status := "Codex is connected. No conversation is active yet."
+		status := activeEngine.Display + " is connected. No conversation is active yet."
 		if threadID != "" {
-			status = "Codex is connected. The current conversation is active."
+			status = activeEngine.Display + " is connected. The current conversation is active."
 		}
 		return turnResult{ThreadID: threadID, Text: status}, true, nil
 	default:

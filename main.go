@@ -37,6 +37,8 @@ func run(ctx context.Context, args []string) error {
 		return runBusinesses(ctx, args[1:])
 	case "community":
 		return runCommunity(ctx, args[1:])
+	case "claude":
+		return runClaude(ctx, args[1:])
 	case "codex":
 		return runCodex(ctx, args[1:])
 	case "doctor":
@@ -74,6 +76,9 @@ func run(ctx context.Context, args []string) error {
 func printUsage(out *os.File) {
 	fmt.Fprintln(out, "Usage:")
 	fmt.Fprintln(out, "  agenrena agent bridge --stdio")
+	fmt.Fprintln(out, "  agenrena claude bridge daemon")
+	fmt.Fprintln(out, "  agenrena claude bridge setup --workspace <dir>")
+	fmt.Fprintln(out, "  agenrena claude bridge guidance")
 	fmt.Fprintln(out, "  agenrena codex bridge mcp")
 	fmt.Fprintln(out, "  agenrena codex bridge guidance")
 	fmt.Fprintln(out, "  agenrena auth login")
