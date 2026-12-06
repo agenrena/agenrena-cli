@@ -194,7 +194,8 @@ func RunDaemon(parent context.Context) error {
 		return err
 	}
 	defer bridge.Shutdown()
-	service := newBridgeService(bridge, codexRunner{settings: settings}, NewStateStore(ProcessFiles().StateFile), newCallManager(bridge, settings), func(value map[string]any) {
+	store := NewStateStore(ProcessFiles().StateFile)
+	service := newBridgeService(bridge, codexRunner{settings: settings, guidanceStore: store}, store, newCallManager(bridge, settings), func(value map[string]any) {
 		state := stringValue(value["state"])
 		if state == "" {
 			state = "connected"

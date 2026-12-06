@@ -36,6 +36,11 @@ func emptyObjectSchema() map[string]any {
 }
 
 func RunMCP(ctx context.Context, input io.Reader, output io.Writer) error {
+	return serveMCP(ctx, input, output, handleMCP)
+}
+
+// serveMCP answers newline-delimited MCP JSON-RPC requests until input ends.
+func serveMCP(ctx context.Context, input io.Reader, output io.Writer, handle func(context.Context, rpcMessage) (any, error)) error {
 	reader := bufio.NewReaderSize(input, 64*1024)
 	encoder := json.NewEncoder(output)
 	for {
@@ -47,7 +52,7 @@ func RunMCP(ctx context.Context, input io.Reader, output io.Writer) error {
 			var request rpcMessage
 			if json.Unmarshal(line, &request) == nil && len(request.ID) > 0 {
 				response := map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(request.ID)}
-				result, handleErr := handleMCP(ctx, request)
+				result, handleErr := handle(ctx, request)
 				if handleErr != nil {
 					response["error"] = map[string]any{"code": -32601, "message": handleErr.Error()}
 				} else {

@@ -119,6 +119,17 @@ func (runner codexRunner) guidanceUpdate(threadID string) (*guidanceUpdate, erro
 			}
 		}
 	}
+	return guidanceUpdateFor(runner.guidanceStore, threadID, skillRoot, "agenrena codex bridge guidance", []guidanceLocation{
+		{"global AGENTS.md", filepath.Join(codexHome, "AGENTS.md")},
+		{"workspace AGENTS.md", filepath.Join(runner.settings.Workspace, "AGENTS.md")},
+	})
+}
+
+type guidanceLocation struct{ name, path string }
+
+// guidanceUpdateFor compares the skill, bridge guidance and instruction files
+// with the hashes last announced to threadID.
+func guidanceUpdateFor(store *StateStore, threadID, skillRoot, command string, files []guidanceLocation) (*guidanceUpdate, error) {
 	// Workspace skills may be symlinks to the app's bundled skill directory.
 	if resolved, err := filepath.EvalSymlinks(skillRoot); err == nil {
 		skillRoot = resolved
@@ -133,18 +144,15 @@ func (runner codexRunner) guidanceUpdate(threadID string) (*guidanceUpdate, erro
 	if err != nil {
 		return nil, err
 	}
-	sources := []guidanceSource{skill, {Name: "bridge", Command: "agenrena codex bridge guidance", hash: fmt.Sprintf("%x", sha256.Sum256([]byte(guide)))}}
-	for _, source := range []struct{ name, path string }{
-		{"global AGENTS.md", filepath.Join(codexHome, "AGENTS.md")},
-		{"workspace AGENTS.md", filepath.Join(runner.settings.Workspace, "AGENTS.md")},
-	} {
+	sources := []guidanceSource{skill, {Name: "bridge", Command: command, hash: fmt.Sprintf("%x", sha256.Sum256([]byte(guide)))}}
+	for _, source := range files {
 		file, err := guidanceFile(source.name, source.path)
 		if err != nil {
 			return nil, err
 		}
 		sources = append(sources, file)
 	}
-	return compareGuidance(sources, runner.guidanceStore.guidanceHashes(threadID)), nil
+	return compareGuidance(sources, store.guidanceHashes(threadID)), nil
 }
 
 func compareGuidance(sources []guidanceSource, previous map[string]string) *guidanceUpdate {
