@@ -75,11 +75,6 @@ type agentBridgeClient struct {
 	callsEnabled bool
 }
 
-var codexSlashCommands = []agentbridge.SlashCommand{
-	{Name: "new", Description: "Start a new Codex conversation"},
-	{Name: "status", Description: "Show the current Codex session status"},
-}
-
 func startAgentBridge(settings Settings) (*agentBridgeClient, error) {
 	command := settings.AgenrenaBin
 	args := []string{"agent", "bridge", "--stdio"}
@@ -97,8 +92,8 @@ func startAgentBridge(settings Settings) (*agentBridgeClient, error) {
 func (client *agentBridgeClient) Initialize(ctx context.Context) error {
 	params := agentbridge.InitializeParams{
 		ProtocolVersion: agentBridgeProtocolVersion,
-		ClientInfo:      agentbridge.ClientInfo{Name: "agenrena-codex-bridge", Version: buildinfo.Version},
-		Agent:           agentbridge.AgentInfo{Type: "codex", SlashCommands: codexSlashCommands},
+		ClientInfo:      agentbridge.ClientInfo{Name: activeEngine.ClientName, Version: buildinfo.Version},
+		Agent:           agentbridge.AgentInfo{Type: activeEngine.AgentType, SlashCommands: engineSlashCommands()},
 		Capabilities: agentbridge.ClientCapabilities{
 			InboundMedia: true, OutboundMedia: true, Calls: client.callsEnabled, TurnUpdates: true,
 		},
@@ -286,102 +281,26 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	messages := make(map[string]map[string]string)
-	images := make([]Media, 0, maxOutboundMediaCount)
-	imageKeys := make(map[string]bool)
 	fallback, final := "", ""
-	handedOff := false
-	lastToolMessageID := ""
-	sentMessages := make(map[string]bool)
-	handoffCalled := false
-	var handoffErr error
-	var toolOptions turnToolOptions
-	if len(options) > 0 {
-		toolOptions = options[0]
-	}
-
-	addImage := func(media Media) bool {
-		key := mediaIdentity(media)
-		if key == "" || imageKeys[key] || len(images) >= maxOutboundMediaCount {
-			return false
-		}
-		imageKeys[key] = true
-		images = append(images, media)
-		return true
-	}
+	tools := newTurnTools(handoff, attach, options...)
 
 	for {
 		select {
 		case request := <-client.requests:
 			params := decodeMap(request.Params)
-			toolName := stringValue(params["tool"])
-			if request.Method == "item/tool/call" && (toolName == inputRequestToolName || toolName == showcaseToolName) {
-				sender := toolOptions.sendInputRequest
-				if toolName == showcaseToolName {
-					sender = toolOptions.sendShowcase
+			if request.Method == "item/tool/call" {
+				callID := stringValue(params["callId"])
+				if callID == "" {
+					callID = string(request.ID)
 				}
-				var sendErr error
-				var sent agentbridge.SendResult
-				if sender == nil || handedOff {
-					sendErr = errors.New(toolName + " is unavailable for this turn")
-				} else {
-					callID := stringValue(params["callId"])
-					if callID == "" {
-						callID = string(request.ID)
+				text, success, handled, err := tools.call(ctx, stringValue(params["tool"]), callID, toolArguments(params))
+				if handled {
+					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": text}}, "success": success})
+					if err != nil {
+						return turnResult{}, err
 					}
-					sent, sendErr = sender(ctx, callID, toolArguments(params))
-				}
-				resultText := "The form was sent to the customer. Finish this turn; the submission will arrive as a new message."
-				if toolName == showcaseToolName {
-					resultText = "The showcase and introduction were sent. Finish without repeating the introduction."
-				}
-				if sendErr != nil {
-					resultText = sendErr.Error()
-					var rpc *agentbridge.RPCError
-					if errors.As(sendErr, &rpc) && rpc.Fields != nil {
-						if details, err := json.Marshal(rpc.Fields); err == nil {
-							resultText += " Fields: " + string(details)
-						}
-					}
-				} else {
-					// Replaying an earlier tool call does not publish a new message.
-					if !sentMessages[sent.MessageID] {
-						lastToolMessageID = sent.MessageID
-						sentMessages[sent.MessageID] = true
-					}
-					resultText += " Request message ID: " + sent.MessageID
-				}
-				_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": resultText}}, "success": sendErr == nil})
-				if replyAuthorityLost(sendErr) {
-					return turnResult{}, sendErr
-				}
-				continue
-			}
-			if request.Method == "item/tool/call" && stringValue(params["tool"]) == handoffToolName {
-				if !handoffCalled {
-					handoffCalled = true
-					handoffErr = handoff(ctx, stringValue(toolArguments(params)["reason"]))
-					handedOff = handoffErr == nil
-				}
-				if handoffErr != nil {
-					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": handoffErr.Error()}}, "success": false})
 					continue
 				}
-				_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": "The conversation was handed off to its human responder."}}, "success": true})
-				continue
-			}
-			if request.Method == "item/tool/call" && stringValue(params["tool"]) == attachImageToolName {
-				media, attachErr := attach(stringValue(toolArguments(params)["path"]))
-				if attachErr != nil {
-					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": attachErr.Error()}}, "success": false})
-					continue
-				}
-				if !addImage(media) {
-					message := fmt.Sprintf("The image was not attached. A reply carries at most %d images, and that image may already be attached.", maxOutboundMediaCount)
-					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": message}}, "success": false})
-					continue
-				}
-				_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": "The image was attached to the reply."}}, "success": true})
-				continue
 			}
 			if request.Method == "item/permissions/requestApproval" {
 				_ = client.Respond(request.ID, map[string]any{"permissions": map[string]any{}, "scope": "turn"})
@@ -404,13 +323,13 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 					return turnResult{}, errors.New(message)
 				}
 				answer := strings.TrimSpace(final)
-				if answer == "" && lastToolMessageID == "" {
+				if answer == "" && tools.lastToolMessageID == "" {
 					answer = strings.TrimSpace(fallback)
 				}
-				if answer == "" && len(images) == 0 && !handedOff && lastToolMessageID == "" {
+				if answer == "" && len(tools.images) == 0 && !tools.handedOff && tools.lastToolMessageID == "" {
 					return turnResult{}, errors.New("Codex completed without a final message or generated image")
 				}
-				return turnResult{Text: answer, Media: images, HandedOff: handedOff, LastToolMessageID: lastToolMessageID}, nil
+				return turnResult{Text: answer, Media: tools.images, HandedOff: tools.handedOff, LastToolMessageID: tools.lastToolMessageID}, nil
 			}
 			if stringValue(params["turnId"]) != turnID {
 				continue
@@ -463,12 +382,12 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 				case "imageGeneration":
 					media := Media{Path: stringValue(item["savedPath"]), Data: stringValue(item["result"])}
 					if media.Path != "" || media.Data != "" {
-						addImage(media)
+						tools.addImage(media)
 					}
 				}
 			case "rawResponseItem/completed":
 				for _, media := range toolOutputImages(item) {
-					addImage(media)
+					tools.addImage(media)
 				}
 			case "error":
 				if retrying, _ := params["willRetry"].(bool); retrying {
@@ -785,9 +704,15 @@ func mediaIdentity(media Media) string {
 	return ""
 }
 
+// turnRunner runs one model turn for an inbound message. The bridge service
+// owns delivery, recovery and routing; a runner owns only the agent engine.
+type turnRunner interface {
+	RunTurn(ctx context.Context, message InboundMessage, threadID string, handoff func(context.Context, string) error, progress func(turnProgress), options ...turnToolOptions) (turnResult, error)
+}
+
 type bridgeService struct {
 	bridge *agentBridgeClient
-	codex  codexRunner
+	runner turnRunner
 	store  *StateStore
 	calls  *callManager
 	status func(map[string]any)
@@ -836,9 +761,8 @@ func (emitter *turnProgressEmitter) Emit(ctx context.Context, progress turnProgr
 	}
 }
 
-func newBridgeService(bridge *agentBridgeClient, codex codexRunner, store *StateStore, calls *callManager, status func(map[string]any)) *bridgeService {
-	codex.guidanceStore = store
-	return &bridgeService{bridge: bridge, codex: codex, store: store, calls: calls, status: status, inflight: make(map[string]bool), routeQueues: make(map[string]chan InboundMessage)}
+func newBridgeService(bridge *agentBridgeClient, runner turnRunner, store *StateStore, calls *callManager, status func(map[string]any)) *bridgeService {
+	return &bridgeService{bridge: bridge, runner: runner, store: store, calls: calls, status: status, inflight: make(map[string]bool), routeQueues: make(map[string]chan InboundMessage)}
 }
 
 func (service *bridgeService) Run(ctx context.Context) error {
@@ -963,7 +887,7 @@ func (service *bridgeService) handle(ctx context.Context, message InboundMessage
 		emitter.Emit(ctx, turnProgress{Status: "started"}, "")
 		result, handled, err := service.runRuntimeCommand(message)
 		if !handled {
-			result, err = service.codex.RunTurn(ctx, message, service.store.ThreadID(message.Route), func(callCtx context.Context, reason string) error {
+			result, err = service.runner.RunTurn(ctx, message, service.store.ThreadID(message.Route), func(callCtx context.Context, reason string) error {
 				return service.bridge.Handoff(callCtx, message.Route, reason)
 			}, func(progress turnProgress) {
 				emitter.Emit(ctx, progress, "")
@@ -1019,12 +943,12 @@ func (service *bridgeService) runRuntimeCommand(message InboundMessage) (turnRes
 		if err := service.store.ClearThread(message.Route); err != nil {
 			return turnResult{}, true, err
 		}
-		return turnResult{Text: "Started a new Codex conversation. Send your next message to begin it."}, true, nil
+		return turnResult{Text: fmt.Sprintf("Started a new %s conversation. Send your next message to begin it.", activeEngine.Display)}, true, nil
 	case "/status":
 		threadID := service.store.ThreadID(message.Route)
-		status := "Codex is connected. No conversation is active yet."
+		status := activeEngine.Display + " is connected. No conversation is active yet."
 		if threadID != "" {
-			status = "Codex is connected. The current conversation is active."
+			status = activeEngine.Display + " is connected. The current conversation is active."
 		}
 		return turnResult{ThreadID: threadID, Text: status}, true, nil
 	default:

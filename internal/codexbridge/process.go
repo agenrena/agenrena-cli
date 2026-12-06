@@ -40,7 +40,7 @@ var daemonCommand = func() (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	return exec.Command(executable, "codex", "bridge", "daemon"), nil
+	return exec.Command(executable, activeEngine.Name, "bridge", "daemon"), nil
 }
 
 func ProcessFiles() processFiles {
@@ -194,7 +194,12 @@ func RunDaemon(parent context.Context) error {
 		return err
 	}
 	defer bridge.Shutdown()
-	service := newBridgeService(bridge, codexRunner{settings: settings}, NewStateStore(ProcessFiles().StateFile), newCallManager(bridge, settings), func(value map[string]any) {
+	store := NewStateStore(ProcessFiles().StateFile)
+	var runner turnRunner = codexRunner{settings: settings, guidanceStore: store}
+	if activeEngine == claudeEngine {
+		runner = claudeRunner{settings: settings, guidanceStore: store}
+	}
+	service := newBridgeService(bridge, runner, store, newCallManager(bridge, settings), func(value map[string]any) {
 		state := stringValue(value["state"])
 		if state == "" {
 			state = "connected"

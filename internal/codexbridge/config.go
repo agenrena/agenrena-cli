@@ -33,6 +33,10 @@ type fileConfig struct {
 type Settings struct {
 	Workspace       string
 	CodexBin        string
+	ClaudeBin       string
+	ClaudeCommand   []string
+	ClaudeMCPConfig string
+	ClaudeTools     []string
 	AgenrenaBin     string
 	CodexCommand    []string
 	AgenrenaCommand []string
@@ -72,7 +76,7 @@ func expandPath(value string) string {
 }
 
 func ConfigPath() string {
-	if value := strings.TrimSpace(os.Getenv("AGENRENA_CODEX_BRIDGE_CONFIG_FILE")); value != "" {
+	if value := strings.TrimSpace(os.Getenv(activeEngine.EnvPrefix + "_CONFIG_FILE")); value != "" {
 		return expandPath(value)
 	}
 	root := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
@@ -80,11 +84,11 @@ func ConfigPath() string {
 		home, _ := os.UserHomeDir()
 		root = filepath.Join(home, ".config")
 	}
-	return filepath.Join(expandPath(root), "agenrena-codex-bridge", "config.json")
+	return filepath.Join(expandPath(root), activeEngine.DirName, "config.json")
 }
 
 func StateDir() string {
-	if value := strings.TrimSpace(os.Getenv("AGENRENA_CODEX_BRIDGE_STATE_DIR")); value != "" {
+	if value := strings.TrimSpace(os.Getenv(activeEngine.EnvPrefix + "_STATE_DIR")); value != "" {
 		return expandPath(value)
 	}
 	root := strings.TrimSpace(os.Getenv("XDG_STATE_HOME"))
@@ -92,7 +96,7 @@ func StateDir() string {
 		home, _ := os.UserHomeDir()
 		root = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(expandPath(root), "agenrena-codex-bridge")
+	return filepath.Join(expandPath(root), activeEngine.DirName)
 }
 
 func readJSON(path string, destination any) error {
@@ -214,6 +218,15 @@ func LoadSettings() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	if activeEngine == claudeEngine {
+		return Settings{
+			Workspace: workspace, AgenrenaBin: agenrenaBin, TurnTimeout: timeout,
+			ClaudeBin:       envOr("CLAUDE_BIN", "claude"),
+			Model:           strings.TrimSpace(os.Getenv("CLAUDE_MODEL")),
+			ClaudeMCPConfig: strings.TrimSpace(os.Getenv("AGENRENA_CLAUDE_MCP_CONFIG")),
+			ClaudeTools:     envList("AGENRENA_CLAUDE_ALLOWED_TOOLS"),
+		}, nil
+	}
 	return Settings{
 		Workspace:       workspace,
 		CodexBin:        envOr("CODEX_BIN", "codex"),
@@ -233,7 +246,11 @@ func ValidateRuntime(settings Settings) error {
 	if _, err := exec.LookPath(settings.AgenrenaBin); err != nil {
 		return fmt.Errorf("Agenrena CLI was not found: %s", settings.AgenrenaBin)
 	}
-	if _, err := exec.LookPath(settings.CodexBin); err != nil {
+	if activeEngine == claudeEngine {
+		if _, err := exec.LookPath(settings.ClaudeBin); err != nil {
+			return fmt.Errorf("Claude Code executable was not found on PATH: %s", settings.ClaudeBin)
+		}
+	} else if _, err := exec.LookPath(settings.CodexBin); err != nil {
 		return fmt.Errorf("Codex executable was not found on PATH: %s", settings.CodexBin)
 	}
 	if settings.TurnTimeout <= 0 {
@@ -250,6 +267,17 @@ func envOr(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// envList reads a comma-separated list, ignoring empty entries.
+func envList(name string) []string {
+	values := []string{}
+	for _, value := range strings.Split(os.Getenv(name), ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 func envBool(name string, fallback bool) bool {
