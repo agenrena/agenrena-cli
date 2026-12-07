@@ -3,6 +3,7 @@ package agentbridge
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -128,5 +129,43 @@ func TestDescribedTypesKeepDelegationBackground(t *testing.T) {
 	}
 	if message.DelegationBootstrap["prompt"] != "You represent Merchant." || message.RecentConversation != "[message_id=n1] Merchant: invitation" {
 		t.Fatalf("delegation background was not carried beside the described text: %+v", message)
+	}
+}
+
+func TestSupportedFilesAreDownloadedAndOthersDescribed(t *testing.T) {
+	files := map[string][]byte{"/menu.pdf": []byte("%PDF-1.4 menu"), "/fake.pdf": []byte("not a pdf")}
+	service := &Service{media: &MediaStore{Root: t.TempDir(), Attempts: 1, HTTPClient: &http.Client{
+		Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if body, ok := files[request.URL.Path]; ok {
+				return testHTTPResponseBytes(request, http.StatusOK, body, "application/octet-stream"), nil
+			}
+			return testHTTPResponseBytes(request, http.StatusNotFound, nil, "text/plain"), nil
+		}),
+	}}}
+	payload := func(name, path string) map[string]any {
+		return singlePayload("file", map[string]any{"text": name, "file": map[string]any{
+			"name": name, "mime_type": "application/octet-stream", "size_bytes": 2048.0, "url": "https://1.1.1.1" + path,
+		}})
+	}
+
+	message, err := service.normalizeIncoming(context.Background(), payload("menu.pdf", "/menu.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(message.Media) != 1 || message.Media[0].Kind != "file" || message.Media[0].MIMEType != "application/pdf" ||
+		filepath.Ext(message.Media[0].Path) != ".pdf" || message.Text != "[File: menu.pdf (2.0 KB)]" {
+		t.Fatalf("supported file was not downloaded: %+v", message)
+	}
+
+	// Unsupported types are not fetched; a disguised or missing file degrades
+	// to a description instead of dropping the message.
+	for name, path := range map[string]string{"photos.zip": "/photos.zip", "fake.pdf": "/fake.pdf", "gone.pdf": "/gone.pdf"} {
+		message, err := service.normalizeIncoming(context.Background(), payload(name, path))
+		if err != nil || message == nil {
+			t.Fatalf("%s: message=%+v err=%v", name, message, err)
+		}
+		if len(message.Media) != 0 || !strings.HasSuffix(message.Text, "The file content is not available.") || strings.Contains(message.Text, "octet-stream") {
+			t.Fatalf("%s: unexpected file message: %+v", name, message)
+		}
 	}
 }

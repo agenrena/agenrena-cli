@@ -564,11 +564,11 @@ func (service *Service) normalizeIncoming(ctx context.Context, payload map[strin
 	rawMedia := inboundMediaFromPayload(payload, messageType)
 	media, err := service.media.Materialize(ctx, messageID, rawMedia)
 	if err != nil {
-		if messageType != "video" {
+		if messageType != "video" && messageType != "file" {
 			return nil, err
 		}
-		// A missing preview must not cost the agent the message itself.
-		log.Printf("video %s thumbnail unavailable: %v", messageID, err)
+		// A missing preview or document must not cost the agent the message itself.
+		log.Printf("%s %s media unavailable: %v", messageType, messageID, err)
 		media = nil
 	}
 	contextItems, err := service.normalizeContext(ctx, messageID, payload["context"])
@@ -611,6 +611,14 @@ func inboundMediaFromPayload(payload map[string]any, messageType string) []rawIn
 		if sticker, ok := payload["sticker"].(map[string]any); ok {
 			if imageURL := valueString(sticker["image_url"]); imageURL != "" {
 				result = append(result, rawInboundMedia{Kind: "sticker", URL: imageURL, MIMEType: "image/png"})
+			}
+		}
+	}
+	if messageType == "file" {
+		if file, ok := payload["file"].(map[string]any); ok {
+			name := firstNonEmpty(valueString(file["name"]), valueString(payload["text"]))
+			if _, _, supported := inboundFileType(name); supported && valueString(file["url"]) != "" {
+				result = append(result, rawInboundMedia{Kind: "file", Name: name, URL: valueString(file["url"])})
 			}
 		}
 	}

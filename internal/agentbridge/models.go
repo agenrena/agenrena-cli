@@ -230,6 +230,7 @@ type Event struct {
 type rawInboundMedia struct {
 	ID       string
 	Kind     string
+	Name     string // original file name; for files it selects the type
 	URL      string
 	MIMEType string
 	Width    int

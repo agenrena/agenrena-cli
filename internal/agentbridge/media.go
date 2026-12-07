@@ -20,6 +20,15 @@ import (
 	"time"
 )
 
+// inboundFileTypes are the documents the bridge downloads for an agent to
+// open from a local path. Whether a runtime can read each one is up to it.
+var inboundFileTypes = map[string]string{
+	".pdf": "application/pdf", ".txt": "text/plain", ".csv": "text/csv",
+	".md": "text/markdown", ".json": "application/json",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
 const (
 	defaultMaxMediaCount      = 9
 	defaultMaxMediaBytes      = 20 * 1024 * 1024
@@ -107,7 +116,14 @@ func (store *MediaStore) Materialize(ctx context.Context, messageID string, sour
 	total := 0
 	result := make([]MaterializedMedia, 0, len(sources))
 	for index, source := range sources {
-		data, mimeType, extension, err := store.Download(ctx, source.URL)
+		var data []byte
+		var mimeType, extension string
+		var err error
+		if source.Kind == "file" {
+			data, mimeType, extension, err = store.downloadFile(ctx, source.URL, source.Name)
+		} else {
+			data, mimeType, extension, err = store.Download(ctx, source.URL)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -145,8 +161,37 @@ func (store *MediaStore) Materialize(ctx context.Context, messageID string, sour
 }
 
 func (store *MediaStore) Download(ctx context.Context, rawURL string) ([]byte, string, string, error) {
-	if err := store.validateURL(ctx, rawURL); err != nil {
+	data, err := store.fetch(ctx, rawURL, "image/png,image/jpeg,image/gif,image/webp")
+	if err != nil {
 		return nil, "", "", err
+	}
+	mimeType, extension, ok := detectedImageType(data)
+	if !ok {
+		return nil, "", "", bridgeError("MEDIA_INVALID", "downloaded media is not a supported image", false)
+	}
+	return data, mimeType, extension, nil
+}
+
+// downloadFile trusts neither the backend MIME type (always generic) nor the
+// file name alone: the content must also look like the named type.
+func (store *MediaStore) downloadFile(ctx context.Context, rawURL, name string) ([]byte, string, string, error) {
+	if _, _, ok := inboundFileType(name); !ok {
+		return nil, "", "", bridgeError("MEDIA_INVALID", "inbound file type is not supported", false)
+	}
+	data, err := store.fetch(ctx, rawURL, "*/*")
+	if err != nil {
+		return nil, "", "", err
+	}
+	mimeType, extension, ok := detectedFileType(name, data)
+	if !ok {
+		return nil, "", "", bridgeError("MEDIA_INVALID", "downloaded file does not match its type", false)
+	}
+	return data, mimeType, extension, nil
+}
+
+func (store *MediaStore) fetch(ctx context.Context, rawURL, accept string) ([]byte, error) {
+	if err := store.validateURL(ctx, rawURL); err != nil {
+		return nil, err
 	}
 	attempts := store.Attempts
 	if attempts <= 0 {
@@ -154,13 +199,13 @@ func (store *MediaStore) Download(ctx context.Context, rawURL string) ([]byte, s
 	}
 	var lastErr error
 	for attempt := 1; attempt <= attempts; attempt++ {
-		data, mimeType, extension, retryable, err := store.downloadOnce(ctx, rawURL)
+		data, retryable, err := store.downloadOnce(ctx, rawURL, accept)
 		if err == nil {
-			return data, mimeType, extension, nil
+			return data, nil
 		}
 		lastErr = err
 		if !retryable {
-			return nil, "", "", err
+			return nil, err
 		}
 		if attempt < attempts {
 			delay := time.Duration(1<<(attempt-1)) * time.Second
@@ -168,11 +213,11 @@ func (store *MediaStore) Download(ctx context.Context, rawURL string) ([]byte, s
 				delay = 4 * time.Second
 			}
 			if err := waitContext(ctx, delay); err != nil {
-				return nil, "", "", wrapBridgeError("NETWORK_ERROR", "media download was cancelled", true, err)
+				return nil, wrapBridgeError("NETWORK_ERROR", "media download was cancelled", true, err)
 			}
 		}
 	}
-	return nil, "", "", wrapBridgeError("NETWORK_ERROR", "could not download media", true, lastErr)
+	return nil, wrapBridgeError("NETWORK_ERROR", "could not download media", true, lastErr)
 }
 
 func (store *MediaStore) validateURL(ctx context.Context, raw string) error {
@@ -202,7 +247,7 @@ func (store *MediaStore) validateURL(ctx context.Context, raw string) error {
 	return nil
 }
 
-func (store *MediaStore) downloadOnce(ctx context.Context, rawURL string) ([]byte, string, string, bool, error) {
+func (store *MediaStore) downloadOnce(ctx context.Context, rawURL, accept string) ([]byte, bool, error) {
 	timeout := store.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -210,7 +255,7 @@ func (store *MediaStore) downloadOnce(ctx context.Context, rawURL string) ([]byt
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	request, _ := http.NewRequestWithContext(requestCtx, http.MethodGet, rawURL, nil)
-	request.Header.Set("Accept", "image/png,image/jpeg,image/gif,image/webp")
+	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", "agenrena-agent-bridge")
 	client := store.HTTPClient
 	if client == nil {
@@ -227,35 +272,31 @@ func (store *MediaStore) downloadOnce(ctx context.Context, rawURL string) ([]byt
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, "", "", true, wrapBridgeError("NETWORK_ERROR", "media download failed", true, err)
+		return nil, true, wrapBridgeError("NETWORK_ERROR", "media download failed", true, err)
 	}
 	defer response.Body.Close()
 	if err := store.validateURL(requestCtx, response.Request.URL.String()); err != nil {
-		return nil, "", "", false, err
+		return nil, false, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		retryable := response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500
-		return nil, "", "", retryable, bridgeError("MEDIA_INVALID", fmt.Sprintf("media download returned HTTP %d", response.StatusCode), retryable)
+		return nil, retryable, bridgeError("MEDIA_INVALID", fmt.Sprintf("media download returned HTTP %d", response.StatusCode), retryable)
 	}
 	limit := store.MaxMediaBytes
 	if limit <= 0 {
 		limit = defaultMaxMediaBytes
 	}
 	if response.ContentLength > int64(limit) {
-		return nil, "", "", false, bridgeError("MEDIA_INVALID", fmt.Sprintf("media exceeds the %d-byte size limit", limit), false)
+		return nil, false, bridgeError("MEDIA_INVALID", fmt.Sprintf("media exceeds the %d-byte size limit", limit), false)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
 	if err != nil {
-		return nil, "", "", true, wrapBridgeError("NETWORK_ERROR", "could not read downloaded media", true, err)
+		return nil, true, wrapBridgeError("NETWORK_ERROR", "could not read downloaded media", true, err)
 	}
 	if len(data) > limit {
-		return nil, "", "", false, bridgeError("MEDIA_INVALID", fmt.Sprintf("media exceeds the %d-byte size limit", limit), false)
+		return nil, false, bridgeError("MEDIA_INVALID", fmt.Sprintf("media exceeds the %d-byte size limit", limit), false)
 	}
-	mimeType, extension, ok := detectedImageType(data)
-	if !ok {
-		return nil, "", "", false, bridgeError("MEDIA_INVALID", "downloaded media is not a supported image", false)
-	}
-	return data, mimeType, extension, false, nil
+	return data, false, nil
 }
 
 func (store *MediaStore) dialValidated(ctx context.Context, network, address string) (net.Conn, error) {
@@ -316,6 +357,29 @@ func detectedImageType(data []byte) (string, string, bool) {
 	default:
 		return "", "", false
 	}
+}
+
+func inboundFileType(name string) (string, string, bool) {
+	extension := strings.ToLower(filepath.Ext(strings.TrimSpace(name)))
+	mimeType, ok := inboundFileTypes[extension]
+	return mimeType, extension, ok
+}
+
+func detectedFileType(name string, data []byte) (string, string, bool) {
+	mimeType, extension, ok := inboundFileType(name)
+	if !ok {
+		return "", "", false
+	}
+	switch extension {
+	case ".pdf":
+		ok = bytes.HasPrefix(data, []byte("%PDF-"))
+	case ".docx", ".xlsx":
+		ok = bytes.HasPrefix(data, []byte("PK\x03\x04"))
+	default:
+		// Text may use a legacy encoding such as Big5; only reject binary content.
+		ok = len(data) > 0 && !bytes.Contains(data, []byte{0})
+	}
+	return mimeType, extension, ok
 }
 
 func imageDimensions(data []byte) (int, int) {

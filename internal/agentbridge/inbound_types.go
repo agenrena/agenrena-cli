@@ -16,7 +16,8 @@ var InboundMessageTypes = []string{
 
 // inboundText is what the agent reads. For audio, video, and files the
 // backend's text is only a file name, so it is replaced with a description.
-func inboundText(messageType string, payload map[string]any, hasThumbnail bool) string {
+// hasMedia reports a downloaded video thumbnail or document.
+func inboundText(messageType string, payload map[string]any, hasMedia bool) string {
 	text := valueString(payload["text"])
 	metadata, _ := payload["metadata"].(map[string]any)
 	file, _ := payload["file"].(map[string]any)
@@ -29,14 +30,15 @@ func inboundText(messageType string, payload map[string]any, hasThumbnail bool) 
 		}
 		return fmt.Sprintf("[Voice message%s; transcript unavailable]", durationSuffix(file))
 	case "video":
-		if hasThumbnail {
+		if hasMedia {
 			return fmt.Sprintf("[Video%s] The attached image is a single frame from this video, not a separate photo. The video itself is not available.", durationSuffix(file))
 		}
 		return fmt.Sprintf("[Video%s; preview unavailable]", durationSuffix(file))
 	case "file":
 		name := firstNonEmpty(valueString(file["name"]), text)
 		details := []string{}
-		if mimeType := valueString(file["mime_type"]); mimeType != "" {
+		// The backend records every upload as application/octet-stream.
+		if mimeType := valueString(file["mime_type"]); mimeType != "" && mimeType != "application/octet-stream" {
 			details = append(details, mimeType)
 		}
 		if size := intValue(file["size_bytes"]); size > 0 {
@@ -44,6 +46,9 @@ func inboundText(messageType string, payload map[string]any, hasThumbnail bool) 
 		}
 		if len(details) > 0 {
 			name += " (" + strings.Join(details, ", ") + ")"
+		}
+		if hasMedia {
+			return fmt.Sprintf("[File: %s]", name)
 		}
 		return fmt.Sprintf("[File: %s] The file content is not available.", name)
 	case "location":

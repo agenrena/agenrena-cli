@@ -196,7 +196,7 @@ func RunDaemon(parent context.Context) error {
 	defer bridge.Shutdown()
 	store := NewStateStore(ProcessFiles().StateFile)
 	var runner turnRunner = codexRunner{settings: settings, guidanceStore: store}
-	if activeEngine == claudeEngine {
+	if activeEngine.Name == claudeEngine.Name {
 		runner = claudeRunner{settings: settings, guidanceStore: store}
 	}
 	service := newBridgeService(bridge, runner, store, newCallManager(bridge, settings), func(value map[string]any) {

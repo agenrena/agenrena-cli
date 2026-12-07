@@ -158,3 +158,41 @@ func TestBatchTurnInputsIncludeRecentConversation(t *testing.T) {
 		t.Fatalf("recent conversation should precede the batch items: %#v", inputs)
 	}
 }
+
+func TestFileInputsDependOnTheEngine(t *testing.T) {
+	defer func(engine bridgeEngine) { activeEngine = engine }(activeEngine)
+	pdf, docx := filepath.Join(t.TempDir(), "1.pdf"), filepath.Join(t.TempDir(), "2.docx")
+	message := InboundMessage{ID: "m1", Route: "route", MessageType: "file", Text: "[File: quote.docx]", Media: []Media{{Kind: "file", Path: docx}}}
+
+	for _, engine := range []bridgeEngine{codexEngine, claudeEngine} {
+		activeEngine = engine
+		inputs, err := turnInputs(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := stringValue(mapValue(inputs[len(inputs)-1])["text"])
+		if engine.Name == "codex" && !strings.Contains(text, docx) || engine.Name == "claude" && (strings.Contains(text, docx) || !strings.Contains(text, "cannot open")) {
+			t.Fatalf("%s got %q", engine.Name, text)
+		}
+		for _, input := range inputs {
+			if mapValue(input)["type"] == "localImage" {
+				t.Fatalf("a document must not be sent as an image: %#v", inputs)
+			}
+		}
+	}
+	message.Media[0].Path = pdf
+	inputs, err := turnInputs(message)
+	if err != nil || !strings.Contains(stringValue(mapValue(inputs[len(inputs)-1])["text"]), pdf) {
+		t.Fatalf("Claude Code should be pointed at a PDF: %#v %v", inputs, err)
+	}
+}
+
+func TestStripCodexDirectives(t *testing.T) {
+	answer := "The code is PDF-KIWI-4821.\n\n:codex-file-citation{path=\"/tmp/a {b}/menu.pdf\" purpose=\"source\"}"
+	if got := stripCodexDirectives(answer); got != "The code is PDF-KIWI-4821." {
+		t.Fatalf("directive kept: %q", got)
+	}
+	if got := stripCodexDirectives("Use codex-style names {like this}."); got != "Use codex-style names {like this}." {
+		t.Fatalf("ordinary text changed: %q", got)
+	}
+}

@@ -15,6 +15,9 @@ type bridgeEngine struct {
 	ClientName string
 	EnvPrefix  string // configuration and state directory overrides
 	DirName    string // default configuration and state directory name
+	// UnreadableFiles are downloaded document types this runtime cannot open
+	// with the tools the bridge allows it.
+	UnreadableFiles []string
 }
 
 var (
@@ -25,6 +28,8 @@ var (
 	claudeEngine = bridgeEngine{
 		Name: "claude", Display: "Claude", AgentType: "claude-code", ClientName: "agenrena-claude-bridge",
 		EnvPrefix: "AGENRENA_CLAUDE_BRIDGE", DirName: "agenrena-claude-bridge",
+		// Read cannot open zip-based Office files and Bash is not allowed.
+		UnreadableFiles: []string{".docx", ".xlsx"},
 	}
 	// Selected once at process start, before any bridge goroutine runs.
 	activeEngine = codexEngine

@@ -218,7 +218,7 @@ func LoadSettings() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	if activeEngine == claudeEngine {
+	if activeEngine.Name == claudeEngine.Name {
 		return Settings{
 			Workspace: workspace, AgenrenaBin: agenrenaBin, TurnTimeout: timeout,
 			ClaudeBin:       envOr("CLAUDE_BIN", "claude"),
@@ -246,7 +246,7 @@ func ValidateRuntime(settings Settings) error {
 	if _, err := exec.LookPath(settings.AgenrenaBin); err != nil {
 		return fmt.Errorf("Agenrena CLI was not found: %s", settings.AgenrenaBin)
 	}
-	if activeEngine == claudeEngine {
+	if activeEngine.Name == claudeEngine.Name {
 		if _, err := exec.LookPath(settings.ClaudeBin); err != nil {
 			return fmt.Errorf("Claude Code executable was not found on PATH: %s", settings.ClaudeBin)
 		}

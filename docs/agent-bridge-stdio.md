@@ -364,11 +364,18 @@ bridge replaces it with an English description an agent can act on. Original
 | --- | --- | --- |
 | `audio` | `[Voice message, 5s, transcribed] <transcript>`; without a backend transcript, `[Voice message, 5s; transcript unavailable]`. | none |
 | `video` | `[Video, 12s]` and a note that the attached image is a single frame, not a separate photo. | one `video_thumbnail` image; omitted (with `preview unavailable`) if it cannot be downloaded |
-| `file` | `[File: name (mime, size)]`; the content is not downloaded. | none |
+| `file` | `[File: name (size)]`. Unsupported types, or files that cannot be downloaded or do not match their extension, add `The file content is not available.` | PDF, txt, csv, md, json, docx, or xlsx: one `file` item at a local path; otherwise none |
 | `location` | `[Location] label`, address, coordinates, and a Google Maps link. | none |
 | `gift` | `[Gift: name by creator] greeting`. | none |
 | `share` | `[Shared kind: title] description`, then any accompanying text. | none |
 | other | `[type message] text`, so a new backend type is never silently dropped. | none |
+
+The backend records every upload as `application/octet-stream`, so the bridge
+derives a file's type from its name and checks the downloaded content (`%PDF-`,
+a zip header for docx/xlsx, no NUL bytes for text). Whether a runtime can open
+each type is up to it: the Codex runtime is given the path for all of them; the
+Claude Code runtime, which may not run commands, is given the path for PDF and
+text files and told that docx/xlsx content is unavailable.
 
 ### Ordered batches
 
