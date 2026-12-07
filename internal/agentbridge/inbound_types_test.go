@@ -115,3 +115,18 @@ func TestBatchKeepsTextSentAlongsideNewTypes(t *testing.T) {
 		t.Fatalf("batch lost content: %+v", message.Messages)
 	}
 }
+
+func TestDescribedTypesKeepDelegationBackground(t *testing.T) {
+	service := &Service{media: &MediaStore{}}
+	message, err := service.normalizeIncoming(context.Background(), singlePayload("audio", map[string]any{
+		"text": "voice.m4a", "metadata": map[string]any{"transcript": "see you at 3"},
+		"context_type": "delegation_bootstrap", "delegation_bootstrap": map[string]any{"prompt": "You represent Merchant."},
+		"recent_conversation": "[message_id=n1] Merchant: invitation",
+	}))
+	if err != nil || message == nil {
+		t.Fatalf("message=%+v err=%v", message, err)
+	}
+	if message.DelegationBootstrap["prompt"] != "You represent Merchant." || message.RecentConversation != "[message_id=n1] Merchant: invitation" {
+		t.Fatalf("delegation background was not carried beside the described text: %+v", message)
+	}
+}

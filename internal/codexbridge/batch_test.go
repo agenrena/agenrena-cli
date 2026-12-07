@@ -117,3 +117,44 @@ func TestBatchAllowsAttachingMediaFromEveryItem(t *testing.T) {
 		t.Fatalf("batch image was not authorized as inbound media: %v", err)
 	}
 }
+
+func TestSingleTurnInputsIncludeDelegationBackground(t *testing.T) {
+	message := InboundMessage{
+		ID: "m1", Route: "route", MessageType: "audio", Sender: Sender{ID: "bcr_1", Name: "Kai"},
+		Text:                "[Voice message, 3s, transcribed] table for two",
+		DelegationBootstrap: map[string]any{"prompt": "You represent Merchant."},
+		RecentConversation:  "[message_id=n1] Merchant: invitation",
+	}
+	inputs, err := turnInputs(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		texts = append(texts, stringValue(mapValue(input)["text"]))
+	}
+	if len(texts) != 4 || !strings.Contains(texts[0], "You represent Merchant.") || !strings.Contains(texts[1], "Merchant: invitation") ||
+		!strings.Contains(texts[2], `"id":"m1"`) || !strings.Contains(texts[2], `"name":"Kai"`) || texts[3] != message.Text {
+		t.Fatalf("delegation background or current message missing: %#v", texts)
+	}
+
+	message.DelegationBootstrap = nil
+	message.RecentConversation = ""
+	inputs, err = turnInputs(message)
+	if err != nil || len(inputs) != 1 {
+		t.Fatalf("plain single turn changed: %#v %v", inputs, err)
+	}
+}
+
+func TestBatchTurnInputsIncludeRecentConversation(t *testing.T) {
+	message := runtimeBatch()
+	message.DelegationBootstrap = nil
+	message.RecentConversation = "[message_id=n1] Merchant: invitation"
+	inputs, err := turnInputs(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stringValue(mapValue(inputs[1])["text"]), "Merchant: invitation") || stringValue(mapValue(inputs[4])["text"]) != "first" {
+		t.Fatalf("recent conversation should precede the batch items: %#v", inputs)
+	}
+}

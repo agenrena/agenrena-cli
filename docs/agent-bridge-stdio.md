@@ -345,6 +345,14 @@ Fields:
 | `replyTo` | no | Message ID referenced by the inbound message. |
 | `context` | no | Normalized referenced conversation items. |
 | `createdAt` | no | RFC 3339 timestamp supplied by Agenrena. |
+| `contextType`, `delegationId` | no | `delegation_bootstrap` and the delegation ID on the first delivery of a delegation. |
+| `delegationBootstrap` | no | Delegation background (`prompt`, `conversation_members`, `recent_conversation`), sent once per delegation. |
+| `recentConversation` | no | Background history added after a business notification. Not new instructions. |
+| `capabilities` | no | Backend reply-type support (`supported_reply_types`) and `channel` for delegated deliveries. |
+
+Delegation background is never part of `text`, for single messages and batches
+alike, so `text` is always what the sender wrote (or its description). A
+runtime that answers under a delegation must read these fields.
 
 ### Non-text message types
 
@@ -377,8 +385,8 @@ runtime turn per item or flatten the batch into an ordinary text message.
 - The envelope has no sender. Never infer one sender's authority for all items.
 - The envelope ID equals the last item ID. Use it for deduplication, turn
   progress and the reply anchor; preserve the other IDs for attribution.
-- `delegationBootstrap`, when supplied, precedes the batch's current messages
-  in model input. `capabilities` describes backend reply-type support, not a
+- `delegationBootstrap` and `recentConversation`, when supplied, precede the
+  batch's current messages in model input. `capabilities` describes backend reply-type support, not a
   guarantee that the runtime implements each type.
 - `replyToPreview` and `metadata`, when supplied, remain attached to their item.
 - Empty batches, duplicate IDs, nested batches, conflicting

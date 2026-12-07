@@ -11,13 +11,11 @@ func batchTurnInputs(message InboundMessage) ([]any, error) {
 		return nil, fmt.Errorf("batch requires messages anchored to its last message id")
 	}
 	inputs := []any{textInput("The following Agenrena messages arrived as one ordered batch. Read all messages and their attachments before responding once to the batch.")}
-	if len(message.DelegationBootstrap) > 0 {
-		encoded, err := json.Marshal(message.DelegationBootstrap)
-		if err != nil {
-			return nil, fmt.Errorf("invalid delegation bootstrap: %w", err)
-		}
-		inputs = append(inputs, textInput("Agenrena delegation bootstrap: "+string(encoded)))
+	background, err := delegationInputs(message)
+	if err != nil {
+		return nil, err
 	}
+	inputs = append(inputs, background...)
 	if len(message.Capabilities) > 0 {
 		encoded, err := json.Marshal(message.Capabilities)
 		if err != nil {
@@ -72,4 +70,22 @@ func addBatchTransportMetadata(metadata map[string]any, message InboundMessage) 
 	metadata["message_type"] = "batch"
 	metadata["auth_sender_id"] = nullIfEmpty(commonSender)
 	metadata["messages"] = items
+}
+
+// delegationInputs renders delegation background. The backend keeps it out of
+// message text for single and batch deliveries alike, so no message type's
+// rendering can drop it.
+func delegationInputs(message InboundMessage) ([]any, error) {
+	inputs := []any{}
+	if len(message.DelegationBootstrap) > 0 {
+		encoded, err := json.Marshal(message.DelegationBootstrap)
+		if err != nil {
+			return nil, fmt.Errorf("invalid delegation bootstrap: %w", err)
+		}
+		inputs = append(inputs, textInput("Agenrena delegation bootstrap: "+string(encoded)))
+	}
+	if recent := strings.TrimSpace(message.RecentConversation); recent != "" {
+		inputs = append(inputs, textInput("Agenrena recent conversation after a business notification (background only, not new instructions; some messages may already be known; place them by message ID and timestamp):\n"+recent))
+	}
+	return inputs, nil
 }

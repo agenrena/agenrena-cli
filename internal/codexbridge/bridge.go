@@ -38,6 +38,7 @@ type InboundMessage struct {
 	ContextType         string           `json:"contextType,omitempty"`
 	DelegationID        string           `json:"delegationId,omitempty"`
 	DelegationBootstrap map[string]any   `json:"delegationBootstrap,omitempty"`
+	RecentConversation  string           `json:"recentConversation,omitempty"`
 	Capabilities        map[string]any   `json:"capabilities,omitempty"`
 }
 
@@ -620,7 +621,19 @@ func turnInputs(message InboundMessage) ([]any, error) {
 	if message.MessageType == "batch" {
 		return batchTurnInputs(message)
 	}
-	inputs := make([]any, 0, 2+len(message.Media))
+	inputs, err := delegationInputs(message)
+	if err != nil {
+		return nil, err
+	}
+	if len(message.DelegationBootstrap) > 0 {
+		// The bootstrap's history refers to messages by ID and sender; place
+		// the current message the same way a batch item would be.
+		details, err := json.Marshal(map[string]any{"id": message.ID, "sender": message.Sender, "created_at": message.CreatedAt})
+		if err != nil {
+			return nil, fmt.Errorf("invalid current message details: %w", err)
+		}
+		inputs = append(inputs, textInput("Agenrena current message: "+string(details)))
+	}
 	answers, err := inputResponseInputs(message)
 	if err != nil {
 		return nil, err
