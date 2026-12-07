@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"messageTypes":["text","image","sticker","showcase","batch"],"handoff":true,"calls":true,"turnUpdates":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
@@ -337,14 +337,30 @@ Fields:
 | --- | --- | --- |
 | `id` | yes | Stable inbound message ID used for deduplication. |
 | `route` | yes | Opaque, persistent reply route. |
-| `messageType` | yes | `text`, `image`, `sticker`, `showcase`, or `batch`. |
+| `messageType` | yes | `text`, `image`, `sticker`, `showcase`, `audio`, `video`, `file`, `location`, `gift`, `share`, `batch`, or a newer backend type. |
 | `sender.id` | single message / batch item | Stable Agenrena sender identity; absent on a batch envelope. |
 | `sender.name` | no | Display name when available. |
-| `text` | no | Text or caption; empty when the event is media-only. |
+| `text` | no | Text or caption; empty when the event is media-only. For non-text types this is an agent-readable description (see below). |
 | `media` | no | Materialized media; default is empty. |
 | `replyTo` | no | Message ID referenced by the inbound message. |
 | `context` | no | Normalized referenced conversation items. |
 | `createdAt` | no | RFC 3339 timestamp supplied by Agenrena. |
+
+### Non-text message types
+
+The backend's `text` for audio, video, and files is only a file name, so the
+bridge replaces it with an English description an agent can act on. Original
+`metadata` stays attached.
+
+| Type | `text` | `media` |
+| --- | --- | --- |
+| `audio` | `[Voice message, 5s, transcribed] <transcript>`; without a backend transcript, `[Voice message, 5s; transcript unavailable]`. | none |
+| `video` | `[Video, 12s]` and a note that the attached image is a single frame, not a separate photo. | one `video_thumbnail` image; omitted (with `preview unavailable`) if it cannot be downloaded |
+| `file` | `[File: name (mime, size)]`; the content is not downloaded. | none |
+| `location` | `[Location] label`, address, coordinates, and a Google Maps link. | none |
+| `gift` | `[Gift: name by creator] greeting`. | none |
+| `share` | `[Shared kind: title] description`, then any accompanying text. | none |
+| other | `[type message] text`, so a new backend type is never silently dropped. | none |
 
 ### Ordered batches
 
@@ -365,7 +381,7 @@ runtime turn per item or flatten the batch into an ordinary text message.
   in model input. `capabilities` describes backend reply-type support, not a
   guarantee that the runtime implements each type.
 - `replyToPreview` and `metadata`, when supplied, remain attached to their item.
-- Empty batches, duplicate IDs, nested/unsupported message types, conflicting
+- Empty batches, duplicate IDs, nested batches, conflicting
   routes, or an invalid reply anchor produce a diagnostic and are not emitted
   as partial messages. This does not add a durable inbox or replay mechanism.
 
@@ -604,7 +620,8 @@ response blocks unrelated notifications.
 
 ## v1 Scope
 
-Version 1 includes text, images, stickers as inbound images, showcases, reply context,
+Version 1 includes text, images, stickers as inbound images, showcases, described
+audio/video/file/location/gift/share messages, reply context,
 agent metadata registration, connection status, transient turn lifecycle
 updates, text/image/showcase and customer-form sending, and returning a conversation to its human owner.
 

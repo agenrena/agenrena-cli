@@ -39,6 +39,26 @@ func TestBatchTurnInputsPreservesOrderAndImageAssociation(t *testing.T) {
 	}
 }
 
+func TestBatchTurnInputsAcceptsRenderedMediaTypes(t *testing.T) {
+	message := runtimeBatch()
+	message.Messages[0].MessageType = "audio"
+	message.Messages[0].Text = "[Voice message, 3s, transcribed] first"
+	message.Messages[1].MessageType = "video"
+	thumbnail := filepath.Join(t.TempDir(), "thumb.png")
+	message.Messages[1].Media = []Media{{Kind: "video_thumbnail", Path: thumbnail}}
+	inputs, err := turnInputs(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stringValue(mapValue(inputs[4])["text"]) != "[Voice message, 3s, transcribed] first" || mapValue(inputs[len(inputs)-1])["path"] != thumbnail {
+		t.Fatalf("rendered media types were not passed to the engine: %#v", inputs)
+	}
+	message.Messages[1].MessageType = "batch"
+	if _, err := turnInputs(message); err == nil {
+		t.Fatal("nested batch must still be rejected")
+	}
+}
+
 func TestBatchTransportMetadataKeepsPerMessageAuthority(t *testing.T) {
 	for _, sameSender := range []bool{false, true} {
 		message := runtimeBatch()

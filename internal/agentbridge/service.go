@@ -163,7 +163,7 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 		State:           "connected",
 		Capabilities: ServerCapabilities{
 			InboundMedia: true, OutboundMedia: true,
-			MessageTypes: []string{"text", "image", "sticker", "showcase", "batch"},
+			MessageTypes: append(append([]string{}, InboundMessageTypes...), "batch"),
 			Handoff:      true, Calls: true, TurnUpdates: true,
 		},
 		Warnings: warnings,
@@ -539,7 +539,7 @@ func (service *Service) normalizeIncoming(ctx context.Context, payload map[strin
 	if messageType == "batch" {
 		return service.normalizeBatch(ctx, payload)
 	}
-	if messageType != "text" && messageType != "image" && messageType != "sticker" && messageType != "showcase" {
+	if messageType == "" {
 		return nil, nil
 	}
 	messageID := valueString(payload["id"])
@@ -564,13 +564,18 @@ func (service *Service) normalizeIncoming(ctx context.Context, payload map[strin
 	rawMedia := inboundMediaFromPayload(payload, messageType)
 	media, err := service.media.Materialize(ctx, messageID, rawMedia)
 	if err != nil {
-		return nil, err
+		if messageType != "video" {
+			return nil, err
+		}
+		// A missing preview must not cost the agent the message itself.
+		log.Printf("video %s thumbnail unavailable: %v", messageID, err)
+		media = nil
 	}
 	contextItems, err := service.normalizeContext(ctx, messageID, payload["context"])
 	if err != nil {
 		return nil, err
 	}
-	text := valueString(payload["text"])
+	text := inboundText(messageType, payload, len(media) > 0)
 	if text == "" && len(media) == 0 {
 		return nil, nil
 	}
@@ -606,6 +611,14 @@ func inboundMediaFromPayload(payload map[string]any, messageType string) []rawIn
 		if sticker, ok := payload["sticker"].(map[string]any); ok {
 			if imageURL := valueString(sticker["image_url"]); imageURL != "" {
 				result = append(result, rawInboundMedia{Kind: "sticker", URL: imageURL, MIMEType: "image/png"})
+			}
+		}
+	}
+	// Agents cannot watch video; the backend-generated thumbnail stands in.
+	if messageType == "video" {
+		if file, ok := payload["file"].(map[string]any); ok {
+			if thumbnailURL := valueString(file["thumbnail_url"]); thumbnailURL != "" {
+				result = append(result, rawInboundMedia{Kind: "video_thumbnail", URL: thumbnailURL, MIMEType: "image/jpeg"})
 			}
 		}
 	}

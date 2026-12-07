@@ -74,6 +74,12 @@ credential created by `agenrena auth login`, connects and reconnects the
 Agenrena WebSocket, normalizes text/image/sticker/showcase events, materializes inbound
 images as local files, sends text or images back through the REST API, and
 publishes transient Agent turn progress over the same authenticated WebSocket.
+Voice, video, file, location, gift, and share messages reach the agent as
+English descriptions instead of bare file names: a voice message carries the
+backend transcript when one exists, and a video carries its thumbnail as an
+image marked as a single frame. A message type the bridge does not know yet is
+still delivered as a described message, never silently dropped, and one such
+item no longer rejects the rest of a batch.
 Display-only showcases send a required text introduction and ordered items in
 one message through `messages/send`; Codex can use the `send_showcase` tool.
 Final durable replies still use REST. The bridge also hands a conversation back

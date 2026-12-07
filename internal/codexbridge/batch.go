@@ -31,10 +31,9 @@ func batchTurnInputs(message InboundMessage) ([]any, error) {
 			return nil, fmt.Errorf("batch message %d has an invalid id, route, or sender", index+1)
 		}
 		seen[item.ID] = true
-		switch item.MessageType {
-		case "text", "image", "sticker", "showcase":
-		default:
-			return nil, fmt.Errorf("batch message %d has an unsupported message type", index+1)
+		// The bridge already rendered every item type into text and media.
+		if item.MessageType == "" || item.MessageType == "batch" {
+			return nil, fmt.Errorf("batch message %d has an invalid message type", index+1)
 		}
 		// Include attribution, references and structured answers without
 		// serializing the entire transport envelope (which can contain tokens).

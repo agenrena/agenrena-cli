@@ -39,10 +39,10 @@ func (service *Service) normalizeBatch(ctx context.Context, payload map[string]a
 			return nil, fmt.Errorf("batch message %d has a missing or duplicate id", index+1)
 		}
 		seen[itemID] = true
-		switch valueString(item["message_type"]) {
-		case "text", "image", "sticker", "showcase":
-		default:
-			return nil, fmt.Errorf("batch message %d has an unsupported message_type", index+1)
+		// Any item type is rendered (unknown ones are described), so one new
+		// type cannot discard the text sent alongside it. Only nesting is invalid.
+		if itemType := valueString(item["message_type"]); itemType == "" || itemType == "batch" {
+			return nil, fmt.Errorf("batch message %d has an invalid message_type", index+1)
 		}
 		sender, _ := item["sender"].(map[string]any)
 		if valueString(sender["id"]) == "" {
