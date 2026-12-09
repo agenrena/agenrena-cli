@@ -4,18 +4,22 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 )
 
-const stickerMaxBytes = 500 * 1024
+const (
+	stickerMaxBytes          = 500 * 1024
+	stickerThumbnailMaxBytes = 300 * 1024
+)
 
 type stickerUploadTarget struct {
-	ID           string            `json:"id"`
-	ImageKey     string            `json:"image_key"`
-	UploadURL    string            `json:"upload_url"`
-	UploadFields map[string]string `json:"upload_fields"`
-	SortOrder    int               `json:"sort_order"`
-	Keyword      string            `json:"keyword"`
+	ID                    string            `json:"id"`
+	ImageType             string            `json:"image_type"`
+	ImageKey              string            `json:"image_key"`
+	ImageUploadURL        string            `json:"image_upload_url"`
+	ImageUploadFields     map[string]string `json:"image_upload_fields"`
+	ThumbnailKey          string            `json:"thumbnail_key"`
+	ThumbnailUploadURL    string            `json:"thumbnail_upload_url"`
+	ThumbnailUploadFields map[string]string `json:"thumbnail_upload_fields"`
 }
 
 func runStickers(ctx context.Context, args []string) error {
@@ -75,31 +79,53 @@ func stickersUpload(ctx context.Context, args []string) error {
 	}
 	warnings := stickerWarnings(info)
 
-	var target stickerUploadTarget
-	body := map[string]any{}
-	if opts.keyword != "" {
-		body["keyword"] = opts.keyword
-	}
-	if err := client.post(ctx, fmt.Sprintf("/stickers/packs/%s/stickers/", opts.packID), body, &target); err != nil {
+	thumbnail, err := stickerThumbnailPNG(content)
+	if err != nil {
 		return err
 	}
-	if target.UploadURL == "" {
-		return apiError("UPLOAD_TARGET_INVALID", "server response did not include upload_url", false)
-	}
-	if target.UploadFields == nil {
-		target.UploadFields = map[string]string{}
-	}
-	if _, ok := target.UploadFields["Content-Type"]; !ok {
-		target.UploadFields["Content-Type"] = "image/png"
+	if len(thumbnail) > stickerThumbnailMaxBytes {
+		return &cliError{
+			Code:        "STICKER_THUMBNAIL_TOO_LARGE",
+			Message:     fmt.Sprintf("processed sticker thumbnail is %d bytes; limit is %d bytes", len(thumbnail), stickerThumbnailMaxBytes),
+			Recoverable: true,
+		}
 	}
 
-	fileName := filepath.Base(opts.file)
-	if err := uploadMultipart(ctx, target.UploadURL, target.UploadFields, "file", fileName, "image/png", content); err != nil {
+	// Files go straight to storage; the sticker only exists after finalize
+	// confirms both uploads.
+	var presigned struct {
+		Stickers []stickerUploadTarget `json:"stickers"`
+	}
+	if err := client.post(ctx, fmt.Sprintf("/stickers/packs/%s/stickers/presign/", opts.packID),
+		map[string]any{"count": 1, "image_type": "png"}, &presigned); err != nil {
+		return err
+	}
+	if len(presigned.Stickers) != 1 || presigned.Stickers[0].ImageUploadURL == "" || presigned.Stickers[0].ThumbnailUploadURL == "" {
+		return apiError("UPLOAD_TARGET_INVALID", "server response did not include sticker upload targets", false)
+	}
+	target := presigned.Stickers[0]
+
+	if err := uploadMultipart(ctx, target.ImageUploadURL, withContentType(target.ImageUploadFields), "file", "sticker.png", "image/png", content); err != nil {
+		return err
+	}
+	if err := uploadMultipart(ctx, target.ThumbnailUploadURL, withContentType(target.ThumbnailUploadFields), "file", "sticker_thumb.png", "image/png", thumbnail); err != nil {
+		return err
+	}
+
+	var pack any
+	if err := client.post(ctx, fmt.Sprintf("/stickers/packs/%s/stickers/finalize/", opts.packID),
+		map[string]any{"stickers": []map[string]any{{"id": target.ID, "image_type": "png", "keyword": opts.keyword}}}, &pack); err != nil {
 		return err
 	}
 
 	return writeOKWithWarnings(map[string]any{
-		"sticker": target,
+		"sticker": map[string]any{
+			"id":            target.ID,
+			"image_key":     target.ImageKey,
+			"thumbnail_key": target.ThumbnailKey,
+			"keyword":       opts.keyword,
+		},
+		"pack": pack,
 		"image": map[string]any{
 			"source_path":       opts.file,
 			"source_width":      info.SourceWidth,
@@ -107,12 +133,23 @@ func stickersUpload(ctx context.Context, args []string) error {
 			"processed_width":   info.ProcessedWidth,
 			"processed_height":  info.ProcessedHeight,
 			"processed_size":    len(content),
+			"thumbnail_size":    len(thumbnail),
 			"resized":           info.Resized,
 			"has_alpha":         info.HasAlpha,
 			"content_type":      "image/png",
 			"max_allowed_bytes": stickerMaxBytes,
 		},
 	}, warnings)
+}
+
+func withContentType(fields map[string]string) map[string]string {
+	if fields == nil {
+		fields = map[string]string{}
+	}
+	if _, ok := fields["Content-Type"]; !ok {
+		fields["Content-Type"] = "image/png"
+	}
+	return fields
 }
 
 func stickerWarnings(info StickerImageInfo) []string {

@@ -400,6 +400,12 @@ Sticker image rules:
 - Resized to `512x512`
 - Processed file must be `500KB` or smaller
 - Transparent background recommended
+- A `256x256` PNG thumbnail (`300KB` or smaller) is generated for sticker pickers
+
+The CLI asks the API for upload targets, uploads the sticker and its thumbnail
+directly to storage, then finalizes. The sticker is added to the pack only after
+the server confirms both files; if an upload fails, no sticker is added to the
+pack and the command can be retried. The JSON output contains the sticker keys and the updated `pack`.
 
 If the PNG has no transparent pixels, the CLI returns a warning in JSON. This
 helps catch images where a checkerboard background is part of the image itself.
@@ -467,6 +473,10 @@ Chat background image handling:
 - Cover resize with center crop
 - PNG transparency flattened onto white
 - Processed image must fit within `2MB`
+- Uploaded as `multipart/form-data` to the authenticated chat theme API, which validates
+  the image, stores it, then sets that variant's `background.type` to `image` and
+  `background.image_url` to the new public URL. The response contains the updated `theme`
+  and the processed image dimensions/size. Each upload replaces only that variant.
 
 The CLI does not create, submit, apply, rename, or delete themes.
 

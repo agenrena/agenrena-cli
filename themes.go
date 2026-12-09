@@ -129,31 +129,16 @@ func chatThemeUploadBackground(ctx context.Context, args []string) error {
 		return err
 	}
 
-	body := map[string]any{
-		"variant":      opts.variant,
-		"content_type": prepared.MimeType,
-	}
-	var target chatBackgroundUploadTarget
-	if err := client.post(ctx, fmt.Sprintf("/chat-themes/%s/upload-background/", opts.themeID), body, &target); err != nil {
-		return err
-	}
-	if target.UploadURL == "" {
-		return apiError("UPLOAD_TARGET_INVALID", "server response did not include upload_url", false)
-	}
-	if target.UploadFields == nil {
-		target.UploadFields = map[string]string{}
-	}
-	if _, ok := target.UploadFields["Content-Type"]; !ok {
-		target.UploadFields["Content-Type"] = prepared.MimeType
-	}
-
-	if err := uploadMultipart(ctx, target.UploadURL, target.UploadFields, "file", "chat-background.jpg", prepared.MimeType, prepared.Bytes); err != nil {
+	var theme any
+	if err := client.postMultipart(ctx, fmt.Sprintf("/chat-themes/%s/upload-background/", opts.themeID),
+		map[string]string{"variant": opts.variant}, "chat-background.jpg", prepared.Bytes, &theme); err != nil {
 		return err
 	}
 
 	return writeOK(map[string]any{
-		"background": target,
+		"theme": theme,
 		"processed": map[string]any{
+			"variant":      opts.variant,
 			"source_path":  opts.file,
 			"width":        prepared.Width,
 			"height":       prepared.Height,
@@ -168,14 +153,6 @@ type chatBackgroundUploadOptions struct {
 	themeID string
 	variant string
 	file    string
-}
-
-type chatBackgroundUploadTarget struct {
-	Variant      string            `json:"variant"`
-	ImageKey     string            `json:"image_key"`
-	ImageURL     string            `json:"image_url"`
-	UploadURL    string            `json:"upload_url"`
-	UploadFields map[string]string `json:"upload_fields"`
 }
 
 func cardThemeUpdate(ctx context.Context, args []string) error {

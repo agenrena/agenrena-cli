@@ -9,7 +9,10 @@ import (
 	"os"
 )
 
-const stickerSize = 512
+const (
+	stickerSize          = 512
+	stickerThumbnailSize = 256
+)
 
 type StickerImageInfo struct {
 	SourceWidth     int
@@ -65,6 +68,20 @@ func prepareStickerPNG(filePath string) ([]byte, StickerImageInfo, error) {
 		return nil, info, wrapError("STICKER_ENCODE_FAILED", "failed to encode sticker PNG", err)
 	}
 	return out.Bytes(), info, nil
+}
+
+// stickerThumbnailPNG renders the small PNG used by sticker pickers.
+func stickerThumbnailPNG(sticker []byte) ([]byte, error) {
+	img, err := png.Decode(bytes.NewReader(sticker))
+	if err != nil {
+		return nil, wrapError("STICKER_INVALID_PNG", "processed sticker is not a valid PNG", err)
+	}
+	var out bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.BestCompression}
+	if err := encoder.Encode(&out, resizeBilinear(img, stickerThumbnailSize, stickerThumbnailSize)); err != nil {
+		return nil, wrapError("STICKER_ENCODE_FAILED", "failed to encode sticker thumbnail", err)
+	}
+	return out.Bytes(), nil
 }
 
 func hasAlpha(img image.Image) bool {
