@@ -91,7 +91,7 @@ func chatThemeDrafts(ctx context.Context, args []string) error {
 }
 
 func chatThemeUpdate(ctx context.Context, args []string) error {
-	opts, err := parseThemeFileUpdateArgs(args)
+	opts, err := parseChatThemeUpdateArgs(args)
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,7 @@ func chatThemeUpdate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	body["expected_revision"] = opts.expectedRevision
 
 	client, err := authenticatedClient()
 	if err != nil {
@@ -182,6 +183,43 @@ func cardThemeUpdate(ctx context.Context, args []string) error {
 type cardThemeUpdateOptions struct {
 	themeID   string
 	themeFile string
+}
+
+type chatThemeUpdateOptions struct {
+	cardThemeUpdateOptions
+	expectedRevision int
+}
+
+// parseChatThemeUpdateArgs requires the draft revision the theme file was
+// based on, so the server can reject updates that would overwrite newer
+// changes such as an uploaded background.
+func parseChatThemeUpdateArgs(args []string) (*chatThemeUpdateOptions, error) {
+	var rest []string
+	var expectedRevision *int
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--expected-revision" {
+			rest = append(rest, args[i])
+			continue
+		}
+		value, next, err := requiredOptionValue(args, i)
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := parseIntOption("--expected-revision", value, 0)
+		if err != nil {
+			return nil, err
+		}
+		expectedRevision = &parsed
+		i = next
+	}
+	if expectedRevision == nil {
+		return nil, usageError("--expected-revision is required; use the theme's revision from themes chat drafts")
+	}
+	base, err := parseThemeFileUpdateArgs(rest)
+	if err != nil {
+		return nil, err
+	}
+	return &chatThemeUpdateOptions{cardThemeUpdateOptions: *base, expectedRevision: *expectedRevision}, nil
 }
 
 func parseCardThemeUpdateArgs(args []string) (*cardThemeUpdateOptions, error) {

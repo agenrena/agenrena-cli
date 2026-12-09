@@ -458,12 +458,17 @@ Chat themes:
 
 ```sh
 agenrena themes chat drafts
-agenrena themes chat update --theme-id <theme-id> --theme-file ./chat-theme.json
+agenrena themes chat update --theme-id <theme-id> --theme-file ./chat-theme.json --expected-revision <revision>
 agenrena themes chat upload-background --theme-id <theme-id> --variant light --file ./background.jpg
 ```
 
 `chat-theme.json` may contain `{ "chat_theme": {} }` or just the `chat_theme`
 JSON object.
+
+`--expected-revision` is the draft's `revision` from `themes chat drafts`. Every
+update and background upload increments it. If the draft changed since you read
+it, the API rejects the update with `CHAT_THEME_REVISION_CONFLICT` (409) and
+nothing is written; read the draft again and reapply your changes.
 
 Chat background image handling:
 
