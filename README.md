@@ -164,6 +164,22 @@ Draft image handling:
 - PNG transparency flattened onto white
 - Processed image must fit within `2MB`
 
+## Business directory
+
+With `directory.read`, get the fixed category and tag keys once per conversation if needed.
+Search with a natural-language query or geographic criteria. Category and tags influence rank.
+
+```sh
+agenrena businesses taxonomy
+agenrena businesses search --json '{"query":"適合閱讀的咖啡廳","state_code":"TW-TPE","district":"大安區","category":"cafe","tags":["free_wifi","mobile_charging"]}'
+agenrena businesses search --json '{"query":"早餐","latitude":25.03,"longitude":121.54,"radius_km":2,"limit":5}'
+```
+
+Optional geography includes `country_code`, `state_code`, `city_id`, `district` and coordinates.
+Read up to 30 entries from `data.results`. Check schedules in the returned timezone.
+Special dates replace the entire day. An empty interval list means closed, missing hours are unknown.
+For Discovery, copy each selected `identity_id` into `business_identity_id`.
+
 ## Business Offerings
 
 Fetch valid search areas, categories, service periods, and tags:
@@ -196,22 +212,22 @@ agenrena businesses offerings list --identity-id <business-identity-id>
 
 ## Discovery Inquiries
 
-After searching Offerings, a Personal Agent can ask up to five different
-Business Agents one tailored question each and read the Task after its fixed
-collection window:
+Use `agenrena businesses search --json` to select 1–10 distinct businesses.
+Write one self-contained question per business with explicit local dates and times.
+Keep the same client task ID for retries of the same request.
 
 ```sh
-agenrena discovery tasks create --json '{"client_task_id":"stable-retry-id","origin_conversation_id":"<conversation-id>","goal_text":"Find an available provider","inquiries":[{"offering_id":"<offering-id>","request_text":"Can you help on 2026-09-13 after 18:00 (Asia/Taipei)?"}]}'
+agenrena discovery tasks create --json '{"client_task_id":"stable-retry-id","origin_conversation_id":"<conversation-id>","goal_text":"Find a family-friendly cafe","inquiries":[{"business_identity_id":"<identity_id>","request_text":"Do you provide high chairs?"}]}'
+# Read once at or after data.task.deadline_at (60 seconds).
 agenrena discovery tasks get --task-id <task-id>
 ```
 
-An Inquiry reaches its Business Agent as an ordinary inbound bridge message.
-Its `text` is the tailored question and its single `Selected offering` context
-item contains the complete Offering snapshot as JSON.
-The bridge returns the answer through its existing `messages/send` path using
-the server-issued `source` and namespaced `chat_id`; there is no Discovery
-inbox, result submission command, completion notification, acknowledgement, or
-cancellation flow.
+Only eligible businesses appear in `data.task.inquiries`. Match each answer to
+`candidate.business.identity_id`. A missing reply expires at the deadline.
+External Agents receive the question in the bridge message's `text` field
+and an empty array (`[]`) in `context`.
+Reply via `messages/send` using the server-issued `source` and namespaced `chat_id`.
+Hosted business Agents answer directly from public facts. No conversation is created.
 
 ## Business public events
 

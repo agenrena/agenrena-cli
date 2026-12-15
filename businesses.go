@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -13,6 +14,8 @@ func runBusinesses(ctx context.Context, args []string) error {
 		return usageError("missing businesses command")
 	}
 	switch args[0] {
+	case "taxonomy", "search":
+		return runBusinessDirectory(ctx, args)
 	case "knowledge":
 		return runBusinessKnowledge(ctx, args[1:])
 	case "offerings":
@@ -20,6 +23,42 @@ func runBusinesses(ctx context.Context, args []string) error {
 	default:
 		return usageError(fmt.Sprintf("unknown businesses command %q", args[0]))
 	}
+}
+
+func runBusinessDirectory(ctx context.Context, args []string) error {
+	// Preserve 64-bit city IDs when forwarding filters to the directory.
+	var body map[string]json.RawMessage
+	if args[0] == "search" {
+		raw, err := requiredJSONOptionValue(args[1:], "businesses search")
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
+			return wrapError("JSON_INVALID", "input must be a JSON object", err)
+		}
+		if body == nil {
+			return &cliError{Code: "JSON_INVALID_TYPE", Message: "input must be a JSON object", Recoverable: true}
+		}
+		if len(body) == 0 {
+			return usageError("provide a query or search criteria")
+		}
+	} else if len(args) != 1 {
+		return usageError("businesses taxonomy takes no arguments")
+	}
+	client, err := authenticatedClient()
+	if err != nil {
+		return err
+	}
+	var result any
+	if args[0] == "taxonomy" {
+		err = client.get(ctx, "/businesses/taxonomy/", &result)
+	} else {
+		err = client.post(ctx, "/businesses/search/", body, &result)
+	}
+	if err != nil {
+		return err
+	}
+	return writeOK(result)
 }
 
 func runBusinessKnowledge(ctx context.Context, args []string) error {

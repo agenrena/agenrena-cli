@@ -95,6 +95,8 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena doctor")
 	fmt.Fprintln(out, "  agenrena discovery tasks create --json <json>")
 	fmt.Fprintln(out, "  agenrena discovery tasks get --task-id <uuid>")
+	fmt.Fprintln(out, "  agenrena businesses taxonomy")
+	fmt.Fprintln(out, "  agenrena businesses search --json <object>")
 	fmt.Fprintln(out, "  agenrena businesses knowledge get")
 	fmt.Fprintln(out, "  agenrena businesses knowledge update --json <object>")
 	fmt.Fprintln(out, "  agenrena businesses offerings search-options --country-code <code> [--state-code <code>]")

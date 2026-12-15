@@ -34,25 +34,33 @@ func runDiscoveryTasks(ctx context.Context, args []string) error {
 }
 
 func parseRequiredJSONOption(args []string, command string) (map[string]any, error) {
+	raw, err := requiredJSONOptionValue(args, command)
+	if err != nil {
+		return nil, err
+	}
+	return parseJSONObject(raw)
+}
+
+func requiredJSONOptionValue(args []string, command string) (string, error) {
 	raw := ""
 	seen := false
 	for i := 0; i < len(args); i++ {
 		if args[i] != "--json" {
-			return nil, usageError(fmt.Sprintf("unknown %s option %q", command, args[i]))
+			return "", usageError(fmt.Sprintf("unknown %s option %q", command, args[i]))
 		}
 		if seen {
-			return nil, usageError("--json may only be provided once")
+			return "", usageError("--json may only be provided once")
 		}
 		value, next, err := requiredOptionValue(args, i)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		raw, seen, i = value, true, next
 	}
 	if !seen || strings.TrimSpace(raw) == "" {
-		return nil, usageError("--json is required")
+		return "", usageError("--json is required")
 	}
-	return parseJSONObject(raw)
+	return raw, nil
 }
 
 func discoveryTaskCreate(ctx context.Context, args []string) error {

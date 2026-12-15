@@ -11,6 +11,87 @@ import (
 	"testing"
 )
 
+func TestBusinessDirectoryRejectsInvalidCommands(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	for _, tc := range []struct {
+		args []string
+		code string
+	}{
+		{[]string{"taxonomy", "extra"}, "USAGE_ERROR"},
+		{[]string{"search"}, "USAGE_ERROR"},
+		{[]string{"search", "--json", "{}"}, "USAGE_ERROR"},
+		{[]string{"search", "--json", "{}", "--json", "{}"}, "USAGE_ERROR"},
+		{[]string{"search", "--json", "null"}, "JSON_INVALID_TYPE"},
+		{[]string{"search", "--json", "[]"}, "JSON_INVALID"},
+		{[]string{"search", "--json", `{"city_id":1} {}`}, "JSON_INVALID"},
+	} {
+		err := runBusinesses(context.Background(), tc.args)
+		if err == nil || buildErrorEnvelope(err).Error.Code != tc.code {
+			t.Errorf("businesses %v: got %v, want %s before authentication", tc.args, err, tc.code)
+		}
+	}
+}
+
+func TestBusinessDirectory(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENRENA_API_BASE", "https://example.invalid/api/agent-api")
+	if err := saveCredentials(&Credentials{APIKey: "agr_test"}); err != nil {
+		t.Fatal(err)
+	}
+	const taxonomy = `{"categories":{"cafe":"咖啡與甜點"},"tags":{"free_wifi":"免費 Wi-Fi","mobile_charging":"行動裝置充電"}}`
+	const results = `{"results":[{"identity_id":"22b4adcf-67e1-4da1-9d77-a7e54db3a45f","name":"巷口咖啡","category":"cafe","timezone":"Asia/Taipei","opening_hours":{"monday":[["09:00","18:00"]]},"special_hours":{"2026-12-25":[]}}]}`
+	const empty = `{"results":[]}`
+	const denied = `{"error":{"code":"AGENT_PERMISSION_DENIED","params":{"required_permission":"directory.read"}}}`
+	for _, tc := range []struct {
+		name, command, filters string
+		status                 int
+		response               string
+	}{
+		{"taxonomy", "taxonomy", "", 200, taxonomy},
+		{"district and tags", "search", `{"query":"適合閱讀的咖啡廳","state_code":"TW-TPE","district":"大安區","category":"cafe","tags":["free_wifi","mobile_charging"]}`, 200, results},
+		{"nearby", "search", `{"query":"早餐","latitude":25.03,"longitude":121.54,"radius_km":2,"limit":5}`, 200, results},
+		{"empty results", "search", `{"query":"咖啡"}`, 200, empty},
+		{"large city ID", "search", `{"city_id":9007199254740993}`, 200, empty},
+		{"taxonomy denied", "taxonomy", "", 403, denied},
+		{"search denied", "search", `{"query":"咖啡"}`, 403, denied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"businesses", tc.command}
+			method := http.MethodGet
+			if tc.command == "search" {
+				method = http.MethodPost
+				args = append(args, "--json", tc.filters)
+			}
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			calls := 0
+			http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != method || r.URL.RequestURI() != "/api/agent-api/businesses/"+tc.command+"/" || r.Header.Get("Authorization") != "Bearer agr_test" {
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL)
+				}
+				if tc.command == "search" {
+					// Compare the actual JSON numbers without rounding either side.
+					var got, want map[string]json.RawMessage
+					if err := json.Unmarshal([]byte(tc.filters), &want); err != nil {
+						t.Fatal(err)
+					}
+					if r.Body == nil || json.NewDecoder(r.Body).Decode(&got) != nil || !reflect.DeepEqual(got, want) {
+						t.Fatalf("unexpected search body: %s, want %s", got, tc.filters)
+					}
+				} else if r.Body != nil {
+					t.Fatal("unexpected taxonomy body")
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
+			})
+			checkBusinessCommand(t, args, tc.status, tc.response)
+			if calls != 1 {
+				t.Fatalf("got %d requests, want 1", calls)
+			}
+		})
+	}
+}
+
 func TestBusinessKnowledgeRejectsInvalidCommands(t *testing.T) {
 	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
 	for _, args := range [][]string{
@@ -82,42 +163,47 @@ func TestBusinessKnowledgeCommands(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
 			})
 
-			out, err := os.CreateTemp(t.TempDir(), "stdout")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer out.Close()
-			stdout := os.Stdout
-			defer func() { os.Stdout = stdout }()
-			os.Stdout = out
-			err = run(context.Background(), args)
+			checkBusinessCommand(t, args, tc.status, tc.response)
 			if calls != 1 {
 				t.Fatalf("got %d requests, want 1", calls)
 			}
-			if tc.status == http.StatusForbidden {
-				if err == nil || buildErrorEnvelope(err).Error.Code != "AGENT_PERMISSION_DENIED" {
-					t.Fatalf("got %v, want AGENT_PERMISSION_DENIED", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := out.Seek(0, io.SeekStart); err != nil {
-				t.Fatal(err)
-			}
-			var got okEnvelope
-			var want any
-			if err := json.NewDecoder(out).Decode(&got); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(tc.response), &want); err != nil {
-				t.Fatal(err)
-			}
-			if !got.OK || !reflect.DeepEqual(got.Data, want) {
-				t.Fatalf("unexpected command response: %#v", got)
-			}
 		})
+	}
+}
+
+func checkBusinessCommand(t *testing.T, args []string, status int, response string) {
+	t.Helper()
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	defer func() { os.Stdout = stdout }()
+	os.Stdout = out
+	err = run(context.Background(), args)
+	if status == http.StatusForbidden {
+		if err == nil || buildErrorEnvelope(err).Error.Code != "AGENT_PERMISSION_DENIED" {
+			t.Fatalf("got %v, want AGENT_PERMISSION_DENIED", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	var got okEnvelope
+	var want any
+	if err := json.NewDecoder(out).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(response), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !got.OK || !reflect.DeepEqual(got.Data, want) {
+		t.Fatalf("unexpected command response: %#v", got)
 	}
 }
 
