@@ -180,36 +180,6 @@ Read up to 30 entries from `data.results`. Check schedules in the returned timez
 Special dates replace the entire day. An empty interval list means closed, missing hours are unknown.
 For Discovery, copy each selected `identity_id` into `business_identity_id`.
 
-## Business Offerings
-
-Fetch valid search areas, categories, service periods, and tags:
-
-```sh
-agenrena businesses offerings search-options --country-code TW
-agenrena businesses offerings search-options --country-code TW --state-code TW-HUA
-```
-
-Search active business offerings:
-
-```sh
-agenrena businesses offerings search --category stay
-agenrena businesses offerings search --category stay --state-code TW-HUA --party-size 2 --price-max 5000
-agenrena businesses offerings search --category stay --state-code TW-HUA --city-id 123
-agenrena businesses offerings search --category stay --required-tag beachfront --preferred-tag romantic
-agenrena businesses offerings search --category stay --service-period evening
-agenrena businesses offerings search --category stay --latitude 23.9911 --longitude 121.6112 --page 2
-```
-
-`--required-tag`, `--preferred-tag`, and `--service-period` may be repeated.
-Required tags must all match an offering; preferred tags influence result ranking.
-Use `search-options` to read the current tag limits and valid tag values.
-
-List all active offerings for one business:
-
-```sh
-agenrena businesses offerings list --identity-id <business-identity-id>
-```
-
 ## Discovery Inquiries
 
 Use `agenrena businesses search --json` to select 1–10 distinct businesses.
