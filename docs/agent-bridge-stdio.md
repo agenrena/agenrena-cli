@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
@@ -241,6 +241,24 @@ Each platform message uses a distinct ID derived deterministically from
 `clientMessageId`, so retrying the same logical request does not duplicate a
 part that was already delivered. If a later part fails, error `fields` contains
 `failedPart` and `deliveredMessageIds`.
+
+### `public-events/list`
+
+When `capabilities.publicEvents` is true, the bridge supports read-only
+queries for the authenticated business's current public profile events.
+Each request requires a business key with `public_events.read`. The capability
+advertises protocol support only. Authorization is checked on every call.
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"public-events/list","params":{"query":"coffee","start":"2026-12-19T00:00:00+08:00","end":"2026-12-21T00:00:00+08:00"}}
+```
+
+Omit all filters for the next five events. Pass `start` and `end` together
+for an overlapping window of up to 92 days. The optional `query` matches
+part of a title. The result includes `events` and `next_offset`. Pass this
+offset as `offset` with unchanged filters to continue unless it is null.
+The method sends no message and returns no attendee data. Codex and Claude
+expose it as `list_public_events`. See [business public events](../README.md#business-public-events).
 
 ### `conversations/handoff`
 
@@ -716,10 +734,10 @@ which is passed with the local path so Codex can associate images with answer
 fields. Ordinary text is not inferred to be a form submission; malformed or
 unsupported submission metadata stops that turn with a diagnostic.
 
-The dynamic-tool schema version is now 5. Following the existing state migration
-mechanism, the first load of this runtime starts fresh Codex threads for older
-tool schemas so the form and showcase tools are available. Completed-message IDs and pending
-public replies remain intact; existing chat history in Agenrena is unchanged.
+Dynamic-tool schema version 6 adds `list_public_events`. On first load,
+the Codex and Claude chat bridges start fresh model sessions for older tool
+schemas. Completed-message IDs, pending replies and existing Agenrena chat
+history remain intact.
 
 
 ## Display-only showcases

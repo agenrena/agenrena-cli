@@ -3,15 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"regexp"
 )
 
 const (
 	memorySearchKeywordMax = 30
 	memoryReadBatchMax     = 5
 )
-
-var memoryUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func runMemories(ctx context.Context, args []string) error {
 	if len(args) == 0 {
@@ -168,7 +165,7 @@ func parseMemoryReadArgs(args []string) (*memoryReadOptions, error) {
 			if err != nil {
 				return nil, err
 			}
-			if !memoryUUIDPattern.MatchString(value) {
+			if !uuidPattern.MatchString(value) {
 				return nil, usageError("--memory-id must be a UUID")
 			}
 			opts.memoryIDs = append(opts.memoryIDs, value)
@@ -217,7 +214,7 @@ func parseMemoryForgetArgs(args []string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if !memoryUUIDPattern.MatchString(value) {
+			if !uuidPattern.MatchString(value) {
 				return "", usageError("--memory-id must be a UUID")
 			}
 			memoryID = value

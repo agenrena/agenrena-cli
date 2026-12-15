@@ -779,18 +779,22 @@ func TestResolveAttachmentRejectsOriginalOverFiveMiB(t *testing.T) {
 }
 
 func TestToolArguments(t *testing.T) {
-	object := toolArguments(map[string]any{"arguments": map[string]any{"path": "/tmp/a.png"}})
-	if stringValue(object["path"]) != "/tmp/a.png" {
+	object, err := toolArguments(map[string]any{"arguments": map[string]any{"path": "/tmp/a.png"}})
+	if err != nil || stringValue(object["path"]) != "/tmp/a.png" {
 		t.Fatalf("object form = %#v", object)
 	}
-	encoded := toolArguments(map[string]any{"arguments": `{"path":"/tmp/b.png"}`})
-	if stringValue(encoded["path"]) != "/tmp/b.png" {
+	encoded, err := toolArguments(map[string]any{"arguments": `{"path":"/tmp/b.png"}`})
+	if err != nil || stringValue(encoded["path"]) != "/tmp/b.png" {
 		t.Fatalf("string form = %#v", encoded)
 	}
-	if len(toolArguments(map[string]any{})) != 0 {
-		t.Fatal("missing arguments should decode to an empty map")
+	for _, params := range []map[string]any{{}, {"arguments": map[string]any{}}, {"arguments": "{}"}} {
+		if args, err := toolArguments(params); err != nil || args == nil || len(args) != 0 {
+			t.Fatalf("expected empty arguments for %v, got %#v, %v", params, args, err)
+		}
 	}
-	if len(toolArguments(map[string]any{"arguments": "not json"})) != 0 {
-		t.Fatal("invalid arguments should decode to an empty map")
+	for _, raw := range []any{nil, "null", "", "not json", `{"query":"coffee"`, []any{"coffee"}, "[]", true, 42} {
+		if args, err := toolArguments(map[string]any{"arguments": raw}); err == nil || args != nil {
+			t.Fatalf("accepted malformed arguments %#v: %#v", raw, args)
+		}
 	}
 }

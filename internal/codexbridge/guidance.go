@@ -203,10 +203,10 @@ func (store *StateStore) rememberGuidance(threadID string, hashes map[string]str
 
 // Guidance returns the same bridge instructions and tool descriptions used by the runner.
 func Guidance() (string, error) {
-	tools, err := json.MarshalIndent([]any{handoffTool(), attachImageTool(), inputRequestTool()}, "", "  ")
+	tools, err := json.MarshalIndent(chatToolDefinitions(), "", "  ")
 	if err != nil {
 		return "", err
 	}
-	text := "# Agenrena bridge guidance\n\n" + transportPolicyInstructions() + "\n\n" + inputRequestInstructions + "\n\n## Tool reference\n\nThese describe bridge tools; use only tools actually available in the current session.\n\n```json\n" + string(tools) + "\n```\n"
+	text := "# Agenrena bridge guidance\n\n" + transportPolicyInstructions() + "\n\n" + inputRequestInstructions + "\n\n" + showcaseInstructions + "\n\n" + publicEventInstructions + "\n\n## Tool reference\n\nThese describe bridge tools; use only tools actually available in the current session.\n\n```json\n" + string(tools) + "\n```\n"
 	return text, nil
 }

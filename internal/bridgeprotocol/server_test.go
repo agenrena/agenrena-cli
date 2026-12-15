@@ -246,3 +246,31 @@ func numericID(value any) int {
 	}
 	return 0
 }
+
+func (backend *fakeBackend) ListPublicEvents(_ context.Context, args map[string]any) (map[string]any, error) {
+	return map[string]any{"events": []any{args["query"]}, "next_offset": nil}, nil
+}
+
+func TestPublicEventsRPC(t *testing.T) {
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":0,"method":"public-events/list"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"test","version":"1"},"agent":{"type":"test"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"public-events/list","params":{"query":"coffee"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"public-events/list","params":[1]}`,
+		`{"jsonrpc":"2.0","id":4,"method":"public-events/list","params":null}`,
+		`{"jsonrpc":"2.0","id":5,"method":"public-events/list"}`,
+		`{"jsonrpc":"2.0","id":6,"method":"shutdown"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := NewServer(strings.NewReader(input), &out, newFakeBackend()).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lines := decodeOutputLines(t, out.String())
+	if len(lines) != 8 || lines[0]["error"] == nil || lines[4]["error"] == nil || lines[5]["error"] == nil || lines[6]["result"] == nil {
+		t.Fatalf("expected initialization and params errors: %v", lines)
+	}
+	page, ok := lines[3]["result"].(map[string]any)
+	if !ok || page["events"].([]any)[0] != "coffee" {
+		t.Fatalf("page = %v", lines[3])
+	}
+}

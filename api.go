@@ -17,9 +17,10 @@ import (
 )
 
 type APIClient struct {
-	baseURL    string
-	apiKey     string
-	httpClient *http.Client
+	baseURL          string
+	apiKey           string
+	httpClient       *http.Client
+	maxResponseBytes int64
 }
 
 func newAPIClient(creds *Credentials) *APIClient {
@@ -78,7 +79,7 @@ func (c *APIClient) doJSON(ctx context.Context, method, endpoint string, body an
 		return wrapError("NETWORK_ERROR", "request failed", err)
 	}
 	defer resp.Body.Close()
-	return decodeAPIResponse(resp, out)
+	return decodeAPIResponseWithLimit(resp, out, c.maxResponseBytes)
 }
 
 func (c *APIClient) endpointURL(endpoint string) string {
@@ -101,7 +102,14 @@ func (c *APIClient) endpointURL(endpoint string) string {
 }
 
 func decodeAPIResponse(resp *http.Response, out any) error {
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	return decodeAPIResponseWithLimit(resp, out, 0)
+}
+
+func decodeAPIResponseWithLimit(resp *http.Response, out any, limit int64) error {
+	if limit <= 0 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		limit = 2 << 20
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if readErr != nil {
 			return readErr

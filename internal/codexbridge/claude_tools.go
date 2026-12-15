@@ -160,7 +160,7 @@ func claudeToolsMCPConfig(agenrenaBin, addr, token string) map[string]any {
 
 func claudeMCPTools() []mcpTool {
 	tools := []mcpTool{}
-	for _, definition := range []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool()} {
+	for _, definition := range chatToolDefinitions() {
 		tools = append(tools, mcpTool{
 			Name: stringValue(definition["name"]), Description: stringValue(definition["description"]),
 			InputSchema: mapValue(definition["inputSchema"]),
@@ -193,7 +193,11 @@ func RunClaudeToolsMCP(ctx context.Context, input io.Reader, output io.Writer) e
 			return map[string]any{"tools": claudeMCPTools()}, nil
 		case "tools/call":
 			params := decodeMap(request.Params)
-			name, arguments := stringValue(params["name"]), mapValue(params["arguments"])
+			name := stringValue(params["name"])
+			arguments, err := toolArguments(params)
+			if err != nil {
+				return textResult(err.Error(), true), nil
+			}
 			response, err := forwardClaudeTool(ctx, addr, token, name, arguments)
 			if err != nil {
 				return textResult("The Agenrena bridge did not answer this tool call: "+err.Error(), true), nil

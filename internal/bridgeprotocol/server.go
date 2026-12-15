@@ -20,6 +20,7 @@ type Backend interface {
 	Send(context.Context, agentbridge.SendParams) (agentbridge.SendResult, error)
 	UpdateTurn(context.Context, agentbridge.TurnUpdateParams) (agentbridge.TurnUpdateResult, error)
 	Handoff(context.Context, agentbridge.HandoffParams) (agentbridge.HandoffResult, error)
+	ListPublicEvents(context.Context, map[string]any) (map[string]any, error)
 	AcceptCall(context.Context, agentbridge.AcceptCallParams) (agentbridge.AcceptCallResult, error)
 	LeaveCall(context.Context, agentbridge.LeaveCallParams) (agentbridge.LeaveCallResult, error)
 	Fatal() <-chan *agentbridge.RPCError
@@ -169,6 +170,24 @@ func (server *Server) Run(ctx context.Context) error {
 				if err != nil {
 					rpcErr := toRPCError(err)
 					_ = server.writer.write(errorResponse(request.ID, -32000, rpcErr.Message, rpcErr))
+					continue
+				}
+				if err := server.writer.write(resultResponse(request.ID, result)); err != nil {
+					return err
+				}
+			case "public-events/list":
+				if !initialized {
+					server.writeNotInitialized(request.ID, "public-events/list")
+					continue
+				}
+				params := map[string]any{}
+				if len(request.Params) != 0 && (json.Unmarshal(request.Params, &params) != nil || params == nil) {
+					server.writeInvalidParams(request.ID, errors.New("params must be a JSON object"))
+					continue
+				}
+				result, err := server.backend.ListPublicEvents(ctx, params)
+				if err != nil {
+					server.writeBackendError(request.ID, err)
 					continue
 				}
 				if err := server.writer.write(resultResponse(request.ID, result)); err != nil {

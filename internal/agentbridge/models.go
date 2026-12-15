@@ -47,6 +47,7 @@ type ServerCapabilities struct {
 	MessageTypes  []string `json:"messageTypes"`
 	Handoff       bool     `json:"handoff"`
 	Calls         bool     `json:"calls"`
+	PublicEvents  bool     `json:"publicEvents"`
 	TurnUpdates   bool     `json:"turnUpdates"`
 }
 

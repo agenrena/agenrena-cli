@@ -201,7 +201,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 	}
 	threadParams := map[string]any{
 		"cwd": runner.settings.Workspace, "approvalPolicy": runner.settings.ApprovalPolicy,
-		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions,
+		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + publicEventInstructions,
 	}
 	if runner.settings.Model != "" {
 		threadParams["model"] = runner.settings.Model
@@ -211,7 +211,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 		method = "thread/resume"
 		threadParams["threadId"] = threadID
 	} else {
-		threadParams["dynamicTools"] = []any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool()}
+		threadParams["dynamicTools"] = chatToolDefinitions()
 	}
 	var threadResponse struct {
 		Thread struct {
@@ -296,7 +296,12 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 				if callID == "" {
 					callID = string(request.ID)
 				}
-				text, success, handled, err := tools.call(ctx, stringValue(params["tool"]), callID, toolArguments(params))
+				args, argErr := toolArguments(params)
+				if argErr != nil {
+					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": argErr.Error()}}, "success": false})
+					continue
+				}
+				text, success, handled, err := tools.call(ctx, stringValue(params["tool"]), callID, args)
 				if handled {
 					_ = client.Respond(request.ID, map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": text}}, "success": success})
 					if err != nil {
@@ -482,17 +487,26 @@ func attachImageTool() map[string]any {
 	}
 }
 
-func toolArguments(params map[string]any) map[string]any {
-	switch value := params["arguments"].(type) {
+// Omitted arguments are valid for unfiltered lookups. Never silently drop
+// filters when an explicit argument object fails to decode.
+func toolArguments(params map[string]any) (map[string]any, error) {
+	raw, exists := params["arguments"]
+	if !exists {
+		return map[string]any{}, nil
+	}
+	switch value := raw.(type) {
 	case map[string]any:
-		return value
+		if value != nil {
+			return value, nil
+		}
 	case string:
-		decoded := map[string]any{}
-		if json.Unmarshal([]byte(value), &decoded) == nil {
-			return decoded
+		// Codex may send a JSON-encoded object.
+		var decoded map[string]any
+		if json.Unmarshal([]byte(value), &decoded) == nil && decoded != nil {
+			return decoded, nil
 		}
 	}
-	return map[string]any{}
+	return nil, errors.New("tool arguments must be a JSON object")
 }
 
 // attachmentResolver limits attach_image to files the local user already

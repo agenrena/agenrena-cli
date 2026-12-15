@@ -45,6 +45,14 @@ func run(ctx context.Context, args []string) error {
 		return runDoctor(ctx, args[1:])
 	case "discovery":
 		return runDiscovery(ctx, args[1:])
+	case "events":
+		return runEvents(ctx, args[1:])
+	case "list_public_events":
+		return eventsPublic(ctx, args[1:])
+	case "list_events":
+		return eventsList(ctx, args[1:])
+	case "get_event":
+		return eventsGet(ctx, args[1:])
 	case "marketplace":
 		return runMarketplace(ctx, args[1:])
 	case "memories":
@@ -95,6 +103,9 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena community drafts create --title <title> [--text <text>]")
 	fmt.Fprintln(out, "  agenrena community drafts update --draft-id <id> --base-revision <revision> --text <text>")
 	fmt.Fprintln(out, "  agenrena community drafts add-image --draft-id <id> --base-revision <revision> --file <path>")
+	fmt.Fprintln(out, "  agenrena events public [--query <title>] [--start <RFC3339> --end <RFC3339>] [--offset <n>]  (alias: agenrena list_public_events)")
+	fmt.Fprintln(out, "  agenrena events list --start <RFC3339> --end <RFC3339>  (alias: agenrena list_events)")
+	fmt.Fprintln(out, "  agenrena events get --event-id <uuid>                 (alias: agenrena get_event)")
 	fmt.Fprintln(out, "  agenrena marketplace watches list")
 	fmt.Fprintln(out, "  agenrena marketplace watches scan --id <watch-id>")
 	fmt.Fprintln(out, "  agenrena marketplace recommend --id <candidate-id> --text <recommendation-text>")

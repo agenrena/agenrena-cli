@@ -4,12 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 )
-
-var spaceUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func runSpaces(ctx context.Context, args []string) error {
 	if len(args) == 0 {
@@ -486,7 +483,7 @@ func validateSpaceUUID(option, value string) error {
 	if value == "" {
 		return usageError(option + " is required")
 	}
-	if !spaceUUIDPattern.MatchString(value) {
+	if !uuidPattern.MatchString(value) {
 		return usageError(option + " must be a UUID")
 	}
 	return nil

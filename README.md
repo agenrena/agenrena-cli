@@ -113,8 +113,9 @@ because bare mode does not read Claude subscription sign-ins.
 Turns run in `dontAsk` permission mode: file reads, `agenrena` shell commands,
 web search, and the bridge tools are allowed; Edit, Write, and NotebookEdit are
 removed, and anything else that would ask for approval is denied. The bridge
-tools (`handoff_to_human`, `attach_image`, `send_input_request`, and
-`send_showcase`) reach Claude Code as the `agenrena` MCP server: Claude Code
+tools (`handoff_to_human`, `attach_image`, `send_input_request`,
+`send_showcase`, and `list_public_events`) reach Claude Code through the
+`agenrena` MCP server. Claude Code
 starts `agenrena claude bridge tools`, which forwards each call to the daemon
 over a loopback socket bound to the current turn by a random token. Transport
 metadata is sent as the first block of each turn, and the bridge rewrites the
@@ -211,6 +212,52 @@ The bridge returns the answer through its existing `messages/send` path using
 the server-issued `source` and namespaced `chat_id`; there is no Discovery
 inbox, result submission command, completion notification, acknowledgement, or
 cancellation flow.
+
+## Business public events
+
+Grant the business Agent `public_events.read` in the Business Console to let
+it answer customer questions about events listed on its own public profile.
+
+```sh
+agenrena list_public_events
+agenrena events public --query 手沖 --start 2026-12-19T00:00:00+08:00 --end 2026-12-21T00:00:00+08:00
+```
+
+Both commands take the same optional flags. Search part of a title with
+`--query` (up to 100 characters). Supply both RFC3339 timestamps for an
+overlapping window of up to 92 days. The end is exclusive.
+Read `data.events` in start order, up to five current or upcoming events
+per call. To read another page, repeat the same filters with
+`--offset <data.next_offset>`. Stop when the offset is null.
+
+Codex and Claude chat bridges expose `list_public_events` directly. Use
+the event's local time and exact `share_url`. Offer registration only when
+`accepts_registration` is true. Approval means customers can apply even at
+zero seats, with no guarantee of confirmation. The `free` mode means walk-in.
+A null `seats_left` indicates walk-in or unlimited capacity. The tool cannot
+read private calendars or registrant details, make bookings or manage events.
+
+## Calendar events
+
+An Agent with `events.read` can read its owner's calendar. Existing Agents need
+this permission granted explicitly. Both commands use the Agent's API key.
+
+```sh
+agenrena events list --start 2026-12-14T00:00:00+08:00 --end 2026-12-15T00:00:00+08:00
+agenrena events get --event-id 11111111-1111-4111-8111-111111111111
+```
+
+The aliases `agenrena list_events` and `agenrena get_event` take the same flags.
+Use RFC3339 timestamps with a UTC offset or `Z`. The end must be later than the
+start and the interval can span at most 92 days.
+
+- `data.events` contains up to 500 events overlapping the interval. A non-null
+  `cancelled_at` marks a cancelled event. If you receive 500 rows, narrow the
+  time range to check for more events.
+- Pass an `id` from the list as `--event-id` to read `data.event`, including
+  individual RSVP entries in `responses`.
+
+Both commands are read-only. They cannot create, edit, cancel, or RSVP to events.
 
 ## Plans
 

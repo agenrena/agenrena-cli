@@ -9,6 +9,10 @@ import (
 	"github.com/agenrena/agenrena-cli/internal/agentbridge"
 )
 
+func chatToolDefinitions() []map[string]any {
+	return []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool(), publicEventsTool()}
+}
+
 // turnTools applies the Agenrena tool contract for one model turn. Runners
 // translate their engine's tool calls into call and return its text result.
 type turnTools struct {
@@ -51,6 +55,19 @@ func (tools *turnTools) addImage(media Media) bool {
 // contract. A non-nil err means the turn must end after the result is returned.
 func (tools *turnTools) call(ctx context.Context, name, callID string, args map[string]any) (text string, success, handled bool, err error) {
 	switch name {
+	case publicEventsToolName:
+		if tools.options.listPublicEvents == nil || tools.handedOff {
+			return name + " is unavailable for this turn", false, true, nil
+		}
+		page, lookupErr := tools.options.listPublicEvents(ctx, args)
+		if lookupErr != nil {
+			return lookupErr.Error(), false, true, nil
+		}
+		raw, marshalErr := json.Marshal(page)
+		if marshalErr != nil {
+			return "Could not read public events", false, true, nil
+		}
+		return string(raw), true, true, nil
 	case inputRequestToolName, showcaseToolName:
 		sender := tools.options.sendInputRequest
 		if name == showcaseToolName {

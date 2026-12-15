@@ -201,6 +201,7 @@ func TestClaudeToolsMCPForwardsCalls(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_public_events","arguments":["tea"]}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"handoff_to_human","arguments":{"reason":"needs a person"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"handoff_to_human","arguments":{"reason":"needs a person"}}}`,
 	}, "\n") + "\n"
@@ -220,12 +221,12 @@ func TestClaudeToolsMCPForwardsCalls(t *testing.T) {
 		id, _ := response["id"].(float64)
 		responses[id] = mapValue(response["result"])
 	}
-	if len(responses) != 4 {
-		t.Fatalf("expected four responses, got %v", responses)
+	if len(responses) != 5 || responses[5]["isError"] != true {
+		t.Fatalf("expected malformed arguments to fail, got %v", responses)
 	}
 	tools, _ := responses[2]["tools"].([]any)
-	if len(tools) != 4 {
-		t.Fatalf("expected the four bridge tools, got %v", responses[2])
+	if len(tools) != 5 || mapValue(tools[4])["name"] != publicEventsToolName {
+		t.Fatalf("expected the five bridge tools, got %v", responses[2])
 	}
 	if responses[3]["isError"] != false {
 		t.Fatalf("tool call failed: %v", responses[3])
