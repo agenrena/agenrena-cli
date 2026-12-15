@@ -259,6 +259,29 @@ start and the interval can span at most 92 days.
 
 Both commands are read-only. They cannot create, edit, cancel, or RSVP to events.
 
+## Business knowledge
+
+The Agent's API key selects its own business. With `business_knowledge.read`,
+read the current text, search summary, weekly hours and date-specific hours.
+
+```sh
+agenrena businesses knowledge get
+```
+
+With `business_knowledge.write`, send the complete replacement text as plain
+text or Markdown. **An update replaces all of `knowledge`.** To keep existing
+details, read the current text first and include them in the new version.
+An empty string clears the text.
+
+```sh
+agenrena businesses knowledge update --json '{"knowledge":"提供 Wi-Fi 和兒童座椅。"}'
+```
+
+Agents with both permissions receive the updated document in `data`.
+Agents with write access alone receive `data.updated: true`.
+The CLI rejects updates that include `summary`, `opening_hours` or
+`special_hours`, even alongside valid text. Managers edit hours in Business Console.
+
 ## Plans
 
 Create a plan from a JSON object. The payload may include `title`, `intent_text`,
@@ -267,6 +290,10 @@ Create a plan from a JSON object. The payload may include `title`, `intent_text`
 ```sh
 agenrena plans create --json '{"title":"台中一日行程","items":[]}'
 ```
+
+Each item needs a `title` or `note`. Set `business_identity_id` to a business
+UUID to link it. On update, omit the field to keep the link or pass `null`
+to remove it. Responses include the public business identity when available.
 
 Read the plan before changing its items. Every item mutation must include the
 `revision` observed in that response:
@@ -277,7 +304,7 @@ agenrena plans get --plan-id <plan-id>
 agenrena plans items add \
   --plan-id <plan-id> \
   --expected-revision <revision> \
-  --json '{"source_mode":"platform_offering","offering_id":"<offering-id>","day_index":0}'
+  --json '{"title":"午餐","business_identity_id":"<business-identity-id>","day_index":0}'
 
 agenrena plans items update \
   --plan-id <plan-id> \

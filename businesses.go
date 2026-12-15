@@ -13,11 +13,52 @@ func runBusinesses(ctx context.Context, args []string) error {
 		return usageError("missing businesses command")
 	}
 	switch args[0] {
+	case "knowledge":
+		return runBusinessKnowledge(ctx, args[1:])
 	case "offerings":
 		return runBusinessOfferings(ctx, args[1:])
 	default:
 		return usageError(fmt.Sprintf("unknown businesses command %q", args[0]))
 	}
+}
+
+func runBusinessKnowledge(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return usageError("expected businesses knowledge get or update")
+	}
+	var body map[string]any
+	switch args[0] {
+	case "get":
+		if len(args) != 1 {
+			return usageError("businesses knowledge get takes no arguments")
+		}
+	case "update":
+		var err error
+		body, err = parseRequiredJSONOption(args[1:], "businesses knowledge update")
+		if err != nil {
+			return err
+		}
+		if _, ok := body["knowledge"].(string); !ok || len(body) != 1 {
+			return usageError("provide only a knowledge string; manage business hours in Business Console")
+		}
+	default:
+		return usageError("expected businesses knowledge get or update")
+	}
+	client, err := authenticatedClient()
+	if err != nil {
+		return err
+	}
+	const endpoint = "/businesses/me/knowledge/"
+	var result any
+	if args[0] == "get" {
+		err = client.get(ctx, endpoint, &result)
+	} else {
+		err = client.patch(ctx, endpoint, body, &result)
+	}
+	if err != nil {
+		return err
+	}
+	return writeOK(result)
 }
 
 func runBusinessOfferings(ctx context.Context, args []string) error {

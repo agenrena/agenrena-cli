@@ -17,7 +17,7 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 
 func TestPlanCreateRequestBody(t *testing.T) {
 	opts, err := parsePlanCreateArgs([]string{
-		"--json", `{"title":"Trip","items":[{"source_mode":"external_note","title":"Coffee"}]}`,
+		"--json", `{"title":"Trip","items":[{"business_identity_id":"22b4adcf-67e1-4da1-9d77-a7e54db3a45f","title":"Coffee"}]}`,
 	})
 	if err != nil {
 		t.Fatalf("parsePlanCreateArgs returned error: %v", err)
@@ -32,6 +32,10 @@ func TestPlanCreateRequestBody(t *testing.T) {
 	items, ok := body["items"].([]any)
 	if !ok || len(items) != 1 {
 		t.Fatalf("items = %#v, want one item", body["items"])
+	}
+	item, ok := items[0].(map[string]any)
+	if !ok || item["business_identity_id"] != "22b4adcf-67e1-4da1-9d77-a7e54db3a45f" {
+		t.Fatalf("missing or changed business identity in plan item: %#v", items[0])
 	}
 
 	empty, err := parsePlanCreateArgs(nil)
@@ -55,7 +59,7 @@ func TestPlanItemMutationRequiresExpectedRevision(t *testing.T) {
 	opts, err := parsePlanItemMutationArgs([]string{
 		"--plan-id", "plan-id",
 		"--expected-revision", "0",
-		"--json", `{"source_mode":"external_note","title":"Coffee"}`,
+		"--json", `{"business_identity_id":"22b4adcf-67e1-4da1-9d77-a7e54db3a45f","title":"Coffee"}`,
 	}, "add", false, true)
 	if err != nil {
 		t.Fatalf("parsePlanItemMutationArgs returned error: %v", err)
@@ -66,6 +70,26 @@ func TestPlanItemMutationRequiresExpectedRevision(t *testing.T) {
 	}
 	if body["expected_revision"] != 0 {
 		t.Fatalf("expected_revision = %#v, want 0", body["expected_revision"])
+	}
+	if body["business_identity_id"] != "22b4adcf-67e1-4da1-9d77-a7e54db3a45f" {
+		t.Fatalf("missing or changed business identity in add request: %#v", body)
+	}
+}
+
+func TestPlanItemUpdatePreservesExplicitUnlink(t *testing.T) {
+	opts, err := parsePlanItemMutationArgs([]string{
+		"--plan-id", "plan-id", "--item-id", "item-id", "--expected-revision", "2",
+		"--json", `{"business_identity_id":null}`,
+	}, "update", true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := opts.requestBody(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, present := body["business_identity_id"]; !present || id != nil {
+		t.Fatalf("expected explicit null to unlink the business: %#v", body)
 	}
 }
 
