@@ -38,7 +38,7 @@ func batchTurnInputs(message InboundMessage) ([]any, error) {
 		details, err := json.Marshal(map[string]any{
 			"id": item.ID, "message_type": item.MessageType, "sender": item.Sender,
 			"created_at": item.CreatedAt, "reply_to": item.ReplyTo,
-			"reply_to_preview": item.ReplyToPreview, "metadata": item.Metadata,
+			"reply_to_preview": withoutShare(item.ReplyToPreview), "metadata": withoutShare(item.Metadata),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("batch message %d has invalid details: %w", index+1, err)

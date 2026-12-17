@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true,"contentGet":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
@@ -278,6 +278,22 @@ Each platform message uses a distinct ID derived deterministically from
 `clientMessageId`, so retrying the same logical request does not duplicate a
 part that was already delivered. If a later part fails, error `fields` contains
 `failedPart` and `deliveredMessageIds`.
+
+### `content/get`
+
+When `capabilities.contentGet` is true, a client can request one item by
+share URL or by `type` and UUID. The API checks `content.read` and current
+visibility for the authenticated Agent owner. The client never opens the URL.
+
+```json
+{"jsonrpc":"2.0","id":13,"method":"content/get","params":{"url":"https://app.example/s/p/abc/"}}
+{"jsonrpc":"2.0","id":14,"method":"content/get","params":{"type":"public_identity","id":"da99d44f-2ac5-4048-bb24-e36331bcc860"}}
+```
+
+The result contains `kind` and `content`. See [supported types](../README.md#read-a-shared-item).
+`AGENT_PERMISSION_DENIED` indicates a missing grant. `CONTENT_NOT_FOUND` covers
+missing and inaccessible items. Receiving a share never triggers this method.
+Codex and Claude use `get_content` when a request needs a live lookup.
 
 ### `public-events/list`
 
@@ -436,8 +452,14 @@ bridge replaces it with an English description an agent can act on. Original
 | `file` | `[File: name (size)]`. Unsupported types, or files that cannot be downloaded or do not match their extension, add `The file content is not available.` | PDF, txt, csv, md, json, docx, xlsx, or pptx: one `file` item with a local path and the original `name`; otherwise none |
 | `location` | `[Location] label`, address, coordinates, and a Google Maps link. | none |
 | `gift` | `[Gift: name by creator] greeting`. | none |
-| `share` | `[Shared kind: title] description`, then any accompanying text. | none |
+| `share` | `[Shared kind: title]` with any post or public profile excerpt, optional JSON details, accompanying text and the supplied link. | none |
 | other | `[type message] text`, so a new backend type is never silently dropped. | none |
+
+The optional share details include `business_name`, `starts_at`, `ends_at`,
+`timezone` and `location_text` for events, or `handle` and `identity_type` for
+public profiles. Empty fields are omitted. Times reflect the stored snapshot.
+Codex and Claude apply the same field selection to quoted cards. The original
+`metadata.share` and `replyToPreview.share` remain available to stdio clients.
 
 The backend records every upload as `application/octet-stream`, so the bridge
 derives a file's type from its name and checks the downloaded content (`%PDF-`,
@@ -789,7 +811,7 @@ which is passed with the local path so Codex can associate images with answer
 fields. Ordinary text is not inferred to be a form submission; malformed or
 unsupported submission metadata stops that turn with a diagnostic.
 
-Dynamic-tool schema version 6 adds `list_public_events`. On first load,
+Dynamic-tool schema version 8 adds `get_content`. On first load,
 the Codex and Claude chat bridges start fresh model sessions for older tool
 schemas. Completed-message IDs, pending replies and existing Agenrena chat
 history remain intact.

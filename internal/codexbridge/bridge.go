@@ -202,7 +202,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 	}
 	threadParams := map[string]any{
 		"cwd": runner.settings.Workspace, "approvalPolicy": runner.settings.ApprovalPolicy,
-		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + publicEventInstructions + "\n" + fileLocationInstructions,
+		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + contentInstructions + "\n" + publicEventInstructions + "\n" + fileLocationInstructions,
 	}
 	if runner.settings.Model != "" {
 		threadParams["model"] = runner.settings.Model
@@ -661,6 +661,9 @@ func turnInputs(message InboundMessage) ([]any, error) {
 		return nil, err
 	}
 	inputs = append(inputs, displays...)
+	if quote := quotedShareInput(message); quote != "" {
+		inputs = append(inputs, textInput(quote))
+	}
 	if len(message.Context) > 0 {
 		encoded, _ := json.Marshal(message.Context)
 		inputs = append(inputs, textInput("Agenrena referenced context: "+string(encoded)))

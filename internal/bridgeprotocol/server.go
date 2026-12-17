@@ -20,6 +20,7 @@ type Backend interface {
 	Send(context.Context, agentbridge.SendParams) (agentbridge.SendResult, error)
 	UpdateTurn(context.Context, agentbridge.TurnUpdateParams) (agentbridge.TurnUpdateResult, error)
 	Handoff(context.Context, agentbridge.HandoffParams) (agentbridge.HandoffResult, error)
+	GetContent(context.Context, map[string]any) (map[string]any, error)
 	ListPublicEvents(context.Context, map[string]any) (map[string]any, error)
 	AcceptCall(context.Context, agentbridge.AcceptCallParams) (agentbridge.AcceptCallResult, error)
 	LeaveCall(context.Context, agentbridge.LeaveCallParams) (agentbridge.LeaveCallResult, error)
@@ -175,9 +176,9 @@ func (server *Server) Run(ctx context.Context) error {
 				if err := server.writer.write(resultResponse(request.ID, result)); err != nil {
 					return err
 				}
-			case "public-events/list":
+			case "public-events/list", "content/get":
 				if !initialized {
-					server.writeNotInitialized(request.ID, "public-events/list")
+					server.writeNotInitialized(request.ID, request.Method)
 					continue
 				}
 				params := map[string]any{}
@@ -185,7 +186,11 @@ func (server *Server) Run(ctx context.Context) error {
 					server.writeInvalidParams(request.ID, errors.New("params must be a JSON object"))
 					continue
 				}
-				result, err := server.backend.ListPublicEvents(ctx, params)
+				lookup := server.backend.ListPublicEvents
+				if request.Method == "content/get" {
+					lookup = server.backend.GetContent
+				}
+				result, err := lookup(ctx, params)
 				if err != nil {
 					server.writeBackendError(request.ID, err)
 					continue

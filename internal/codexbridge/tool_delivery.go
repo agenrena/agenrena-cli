@@ -18,6 +18,7 @@ type toolParams func(InboundMessage, string, map[string]any) (agentbridge.SendPa
 type turnToolOptions struct {
 	attachFile       func(string) (Media, error)
 	sendLocation     toolSender
+	getContent       func(context.Context, map[string]any) (map[string]any, error)
 	listPublicEvents func(context.Context, map[string]any) (map[string]any, error)
 	sendShowcase     toolSender
 	sendInputRequest toolSender
@@ -83,6 +84,7 @@ func (service *bridgeService) turnTools(message InboundMessage) turnToolOptions 
 	threadID := ""
 	return turnToolOptions{
 		listPublicEvents: service.bridge.ListPublicEvents,
+		getContent:       service.bridge.GetContent,
 		setThreadID:      func(id string) { threadID = id },
 		sendInputRequest: service.toolSender(message, inputRequestToolName, inputRequestParams, &threadID),
 		sendLocation:     service.toolSender(message, locationToolName, locationParams, &threadID),

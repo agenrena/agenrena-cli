@@ -274,3 +274,25 @@ func TestPublicEventsRPC(t *testing.T) {
 		t.Fatalf("page = %v", lines[3])
 	}
 }
+
+func (backend *fakeBackend) GetContent(_ context.Context, args map[string]any) (map[string]any, error) {
+	return map[string]any{"kind": args["type"], "content": map[string]any{"id": args["id"]}}, nil
+}
+
+func TestContentRPC(t *testing.T) {
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":0,"method":"content/get"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"test","version":"1"},"agent":{"type":"test"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"content/get","params":{"type":"post","id":"123"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"content/get","params":[]}`,
+		`{"jsonrpc":"2.0","id":4,"method":"shutdown"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := NewServer(strings.NewReader(input), &out, newFakeBackend()).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lines := decodeOutputLines(t, out.String())
+	if len(lines) != 6 || lines[0]["error"] == nil || lines[4]["error"] == nil || lines[3]["result"].(map[string]any)["kind"] != "post" {
+		t.Fatalf("unexpected content RPC responses: %v", lines)
+	}
+}

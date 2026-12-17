@@ -1,6 +1,7 @@
 package agentbridge
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -67,12 +68,28 @@ func inboundText(messageType string, payload map[string]any, hasMedia bool) stri
 		return line
 	case "share":
 		share, _ := metadata["share"].(map[string]any)
-		line := fmt.Sprintf("[Shared %s: %s]", firstNonEmpty(valueString(share["kind"]), "item"), firstNonEmpty(valueString(share["title"]), "untitled"))
-		if description := strings.TrimSpace(valueString(share["description"])); description != "" {
+		item := ShareSnapshot(share)
+		line := fmt.Sprintf("[Shared %s: %s]", firstNonEmpty(item["kind"], "item"), firstNonEmpty(item["title"], "untitled"))
+		if description := item["description"]; description != "" {
 			line += " " + description
+		}
+		title, link := item["title"], item["url"]
+		// Keep the existing summary and link, adding only the kind-specific details.
+		for _, key := range []string{"kind", "title", "description", "url"} {
+			delete(item, key)
+		}
+		if len(item) > 0 {
+			details, _ := json.Marshal(item)
+			line += "\n" + string(details)
+		}
+		if text == title+"\n"+link {
+			text = link
 		}
 		if text != "" {
 			line += "\n" + text
+		}
+		if link != "" && !strings.Contains(text, link) {
+			line += "\n" + link
 		}
 		return line
 	default:

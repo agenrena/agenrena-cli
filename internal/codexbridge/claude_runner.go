@@ -196,7 +196,7 @@ func (runner claudeRunner) claudeArgs(threadID, toolsConfig string) []string {
 	// Claude Code records the system prompt on a session's first request, as
 	// Codex applies developer instructions only when a thread is created.
 	args = append(args, "--append-system-prompt", strings.Join([]string{
-		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, publicEventInstructions, fileLocationInstructions,
+		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, contentInstructions, publicEventInstructions, fileLocationInstructions,
 	}, "\n"))
 	if runner.settings.Model != "" {
 		args = append(args, "--model", runner.settings.Model)

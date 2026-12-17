@@ -175,7 +175,7 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 		Capabilities: ServerCapabilities{
 			InboundMedia: true, OutboundMedia: true, OutboundFiles: true, OutboundLocations: true,
 			MessageTypes: append(append([]string{}, InboundMessageTypes...), "batch"),
-			Handoff:      true, Calls: true, TurnUpdates: true, PublicEvents: true,
+			Handoff:      true, Calls: true, TurnUpdates: true, PublicEvents: true, ContentGet: true,
 		},
 		Warnings: warnings,
 	}, nil

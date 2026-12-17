@@ -225,7 +225,7 @@ func TestClaudeToolsMCPForwardsCalls(t *testing.T) {
 		t.Fatalf("expected malformed arguments to fail, got %v", responses)
 	}
 	tools, _ := responses[2]["tools"].([]any)
-	if len(tools) != 7 || mapValue(tools[4])["name"] != publicEventsToolName || mapValue(tools[5])["name"] != attachFileToolName || mapValue(tools[6])["name"] != locationToolName {
+	if len(tools) != 8 || mapValue(tools[7])["name"] != contentToolName || mapValue(tools[4])["name"] != publicEventsToolName || mapValue(tools[5])["name"] != attachFileToolName || mapValue(tools[6])["name"] != locationToolName {
 		t.Fatalf("expected the five bridge tools, got %v", responses[2])
 	}
 	if responses[3]["isError"] != false {

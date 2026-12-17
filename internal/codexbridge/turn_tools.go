@@ -10,7 +10,7 @@ import (
 )
 
 func chatToolDefinitions() []map[string]any {
-	return []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool(), publicEventsTool(), attachFileTool(), locationTool()}
+	return []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool(), publicEventsTool(), attachFileTool(), locationTool(), contentTool()}
 }
 
 // turnTools applies the Agenrena tool contract for one model turn. Runners
@@ -56,17 +56,21 @@ func (tools *turnTools) addAttachment(media Media) bool {
 // contract. A non-nil err means the turn must end after the result is returned.
 func (tools *turnTools) call(ctx context.Context, name, callID string, args map[string]any) (text string, success, handled bool, err error) {
 	switch name {
-	case publicEventsToolName:
-		if tools.options.listPublicEvents == nil || tools.handedOff {
+	case publicEventsToolName, contentToolName:
+		lookup := tools.options.listPublicEvents
+		if name == contentToolName {
+			lookup = tools.options.getContent
+		}
+		if lookup == nil || tools.handedOff {
 			return name + " is unavailable for this turn", false, true, nil
 		}
-		page, lookupErr := tools.options.listPublicEvents(ctx, args)
+		page, lookupErr := lookup(ctx, args)
 		if lookupErr != nil {
 			return lookupErr.Error(), false, true, nil
 		}
 		raw, marshalErr := json.Marshal(page)
 		if marshalErr != nil {
-			return "Could not read public events", false, true, nil
+			return "Could not read " + name + " result", false, true, nil
 		}
 		return string(raw), true, true, nil
 	case inputRequestToolName, showcaseToolName, locationToolName:
