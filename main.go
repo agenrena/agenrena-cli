@@ -65,8 +65,6 @@ func run(ctx context.Context, args []string) error {
 		return runStickers(ctx, args[1:])
 	case "themes":
 		return runThemes(ctx, args[1:])
-	case "users":
-		return runUsers(ctx, args[1:])
 	case "watches":
 		return runWatches(ctx, args[1:])
 	case "version", "--version", "-v":
@@ -123,11 +121,8 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena spaces list")
 	fmt.Fprintln(out, "  agenrena spaces get --space-id <uuid>")
 	fmt.Fprintln(out, "  agenrena spaces posts list --space-id <uuid> [--after <RFC3339>] [--cursor <cursor>]")
-	fmt.Fprintln(out, "  agenrena spaces knowledge get --space-id <uuid>")
-	fmt.Fprintln(out, "  agenrena spaces knowledge update --space-id <uuid> --json <json>")
-	fmt.Fprintln(out, "  agenrena spaces knowledge sections create --space-id <uuid> --json <json>")
-	fmt.Fprintln(out, "  agenrena spaces knowledge sections get --space-id <uuid> --section-id <uuid>")
-	fmt.Fprintln(out, "  agenrena spaces knowledge sections update --space-id <uuid> --section-id <uuid> --base-version <version> --json <json>")
+	fmt.Fprintln(out, "  agenrena spaces notes list --space-id <uuid> [--cursor <cursor>]")
+	fmt.Fprintln(out, "  agenrena spaces notes get --space-id <uuid> --note-id <uuid>")
 	fmt.Fprintln(out, "  agenrena stickers packs")
 	fmt.Fprintln(out, "  agenrena stickers upload --pack-id <id> --file <path> [--keyword <keyword>]")
 	fmt.Fprintln(out, "  agenrena themes card drafts")
@@ -136,7 +131,6 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena themes chat drafts")
 	fmt.Fprintln(out, "  agenrena themes chat update --theme-id <id> --theme-file <path> --expected-revision <n>")
 	fmt.Fprintln(out, "  agenrena themes chat upload-background --theme-id <id> --variant <light|dark> --file <path>")
-	fmt.Fprintln(out, "  agenrena users search --query <query>")
 	fmt.Fprintln(out, "  agenrena watches list")
 	fmt.Fprintln(out, "  agenrena watches scan --id <id>")
 }

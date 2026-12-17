@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,16 +14,15 @@ import (
 )
 
 const (
-	testSpaceID   = "11111111-1111-1111-1111-111111111111"
-	testSectionID = "22222222-2222-2222-2222-222222222222"
+	testSpaceID = "11111111-1111-1111-1111-111111111111"
+	testNoteID  = "22222222-2222-2222-2222-222222222222"
 )
 
 func TestRunSpacesRejectsMissingAndUnknownCommands(t *testing.T) {
 	commands := []func(context.Context, []string) error{
 		runSpaces,
 		runSpacePosts,
-		runSpaceKnowledge,
-		runSpaceKnowledgeSections,
+		runSpaceNotes,
 	}
 	for _, command := range commands {
 		if err := command(context.Background(), nil); err == nil {
@@ -29,11 +30,6 @@ func TestRunSpacesRejectsMissingAndUnknownCommands(t *testing.T) {
 		}
 		if err := command(context.Background(), []string{"unknown"}); err == nil {
 			t.Fatal("unknown command error = nil")
-		}
-	}
-	for _, removed := range []string{"revisions", "restore"} {
-		if err := runSpaceKnowledgeSections(context.Background(), []string{removed}); err == nil {
-			t.Errorf("removed command %q error = nil", removed)
 		}
 	}
 }
@@ -89,283 +85,116 @@ func TestParseSpacePostsListArgsAndEndpoint(t *testing.T) {
 	}
 }
 
-func TestParseSpaceJSONArgs(t *testing.T) {
-	opts, err := parseSpaceJSONArgs([]string{
-		"--space-id", testSpaceID,
-		"--json", `{"posts_reviewed_through_at":"2026-08-11T10:20:30+08:00"}`,
-	}, "knowledge update")
-	if err != nil {
-		t.Fatalf("parseSpaceJSONArgs() error = %v", err)
-	}
-	body, err := opts.requestBody("knowledge")
-	if err != nil {
-		t.Fatalf("requestBody() error = %v", err)
-	}
-	if body["posts_reviewed_through_at"] != "2026-08-11T10:20:30+08:00" {
-		t.Errorf("request body = %#v", body)
-	}
-	if _, err := opts.knowledgeUpdateBody(); err != nil {
-		t.Fatalf("knowledgeUpdateBody() error = %v", err)
-	}
-
-	invalid := [][]string{
-		nil,
-		{"--space-id", testSpaceID},
-		{"--space-id", testSpaceID, "--json", ""},
-		{"--space-id", testSpaceID, "--json", `{}`, "--json", `{}`},
-	}
-	for _, args := range invalid {
-		if _, err := parseSpaceJSONArgs(args, "knowledge update"); err == nil {
-			t.Errorf("parseSpaceJSONArgs(%#v) error = nil", args)
+func TestRemovedCommands(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"spaces", "knowledge", "get", "--space-id", testSpaceID}, `unknown spaces command "knowledge"`},
+		{[]string{"users", "search", "--query", "music"}, `unknown command "users"`},
+	} {
+		err := run(context.Background(), tc.args)
+		if err == nil {
+			t.Fatalf("removed command accepted: %v", tc.args)
 		}
-	}
-
-	empty, err := parseSpaceJSONArgs([]string{
-		"--space-id", testSpaceID,
-		"--json", `{}`,
-	}, "knowledge update")
-	if err != nil {
-		t.Fatalf("empty JSON arguments error = %v", err)
-	}
-	if _, err := empty.requestBody("knowledge"); err == nil {
-		t.Fatal("empty JSON object error = nil")
-	}
-
-	invalidBodies := []string{
-		`{"agent_update_instructions":"not allowed"}`,
-		`{"overview_markdown":"removed"}`,
-		`{"posts_reviewed_through_at":"not-a-datetime"}`,
-		`{"posts_reviewed_through_at":123}`,
-		`{"posts_reviewed_through_at":null,"extra":true}`,
-	}
-	for _, raw := range invalidBodies {
-		candidate, err := parseSpaceJSONArgs([]string{
-			"--space-id", testSpaceID,
-			"--json", raw,
-		}, "knowledge update")
-		if err != nil {
-			t.Fatalf("parse invalid body arguments: %v", err)
+		if got := buildErrorEnvelope(err).Error; got.Code != "USAGE_ERROR" || got.Message != tc.want {
+			t.Errorf("%v: got %s %q, want USAGE_ERROR %q", tc.args, got.Code, got.Message, tc.want)
 		}
-		if _, err := candidate.knowledgeUpdateBody(); err == nil {
-			t.Errorf("knowledgeUpdateBody(%s) error = nil", raw)
-		}
-	}
-	nullCursor, err := parseSpaceJSONArgs([]string{
-		"--space-id", testSpaceID,
-		"--json", `{"posts_reviewed_through_at":null}`,
-	}, "knowledge update")
-	if err != nil {
-		t.Fatalf("null cursor arguments error = %v", err)
-	}
-	if _, err := nullCursor.knowledgeUpdateBody(); err != nil {
-		t.Fatalf("null cursor body error = %v", err)
 	}
 }
 
-func TestParseSpaceSectionIDArgs(t *testing.T) {
-	opts, err := parseSpaceSectionIDArgs([]string{
-		"--space-id", testSpaceID,
-		"--section-id", testSectionID,
-	}, "knowledge sections get")
-	if err != nil {
-		t.Fatalf("parseSpaceSectionIDArgs() error = %v", err)
-	}
-	if opts.spaceID != testSpaceID || opts.sectionID != testSectionID {
-		t.Errorf("options = %#v", opts)
-	}
-	if _, err := parseSpaceSectionIDArgs([]string{"--space-id", testSpaceID}, "knowledge sections get"); err == nil {
-		t.Fatal("missing --section-id error = nil")
-	}
-	if _, err := parseSpaceSectionIDArgs([]string{
-		"--space-id", testSpaceID,
-		"--section-id", "../knowledge",
-	}, "knowledge sections get"); err == nil {
-		t.Fatal("invalid --section-id error = nil")
-	}
-}
-
-func TestSpaceSectionUpdateBody(t *testing.T) {
-	opts, err := parseSpaceSectionUpdateArgs([]string{
-		"--space-id", testSpaceID,
-		"--section-id", testSectionID,
-		"--base-version", "3",
-		"--json", `{"body_markdown":"Updated"}`,
-	})
-	if err != nil {
-		t.Fatalf("parseSpaceSectionUpdateArgs() error = %v", err)
-	}
-	body, err := opts.requestBody()
-	if err != nil {
-		t.Fatalf("requestBody() error = %v", err)
-	}
-	if body["base_version"] != 3 || body["body_markdown"] != "Updated" {
-		t.Errorf("request body = %#v", body)
-	}
-
-	invalid := [][]string{
-		{"--space-id", testSpaceID, "--section-id", testSectionID, "--json", `{"title":"Rules"}`},
-		{"--space-id", testSpaceID, "--section-id", testSectionID, "--base-version", "0", "--json", `{}`},
-		{"--space-id", testSpaceID, "--section-id", testSectionID, "--base-version", "1"},
-	}
-	for _, args := range invalid {
-		if _, err := parseSpaceSectionUpdateArgs(args); err == nil {
-			t.Errorf("parseSpaceSectionUpdateArgs(%#v) error = nil", args)
+func TestSpaceNotesRejectInvalidArguments(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	for _, args := range [][]string{
+		{"list"},
+		{"list", "--space-id", "invalid"},
+		{"list", "--space-id", testSpaceID, "--space-id", testSpaceID},
+		{"list", "--space-id", testSpaceID, "--cursor"},
+		{"list", "--space-id", testSpaceID, "--cursor", " "},
+		{"list", "--space-id", testSpaceID, "--cursor", "a", "--cursor", "b"},
+		{"list", "--space-id", testSpaceID, "--note-id", testNoteID},
+		{"list", "--space-id", testSpaceID, "--after", "2026-08-11T10:20:30+08:00"},
+		{"get", "--space-id", testSpaceID},
+		{"get", "--note-id", testNoteID},
+		{"get", "--space-id", testSpaceID, "--note-id", "../other"},
+		{"get", "--space-id", testSpaceID, "--note-id", testNoteID, "--cursor", "x"},
+		{"get", "--space-id", testSpaceID, "--note-id", testNoteID, "--note-id", testNoteID},
+		{"create", "--space-id", testSpaceID},
+		{"update", "--space-id", testSpaceID, "--note-id", testNoteID},
+		{"delete", "--space-id", testSpaceID, "--note-id", testNoteID},
+	} {
+		err := runSpaceNotes(context.Background(), args)
+		if err == nil || buildErrorEnvelope(err).Error.Code != "USAGE_ERROR" {
+			t.Errorf("spaces notes %v: got %v, want USAGE_ERROR", args, err)
 		}
-	}
-
-	embedded, err := parseSpaceSectionUpdateArgs([]string{
-		"--space-id", testSpaceID,
-		"--section-id", testSectionID,
-		"--base-version", "2",
-		"--json", `{"base_version":1,"body_markdown":"stale"}`,
-	})
-	if err != nil {
-		t.Fatalf("embedded version arguments error = %v", err)
-	}
-	if _, err := embedded.requestBody(); err == nil {
-		t.Fatal("embedded base_version error = nil")
 	}
 }
 
 func TestSpaceAPIContracts(t *testing.T) {
-	type observedRequest struct {
-		method string
-		path   string
-		query  string
-		body   map[string]any
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENRENA_API_BASE", "https://example.invalid/api/agent-api")
+	if err := saveCredentials(&Credentials{APIKey: "agr_test"}); err != nil {
+		t.Fatal(err)
 	}
-	var observed []observedRequest
-
-	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.Header.Get("Authorization") != "Bearer agr_test" {
-			t.Errorf("Authorization = %q, want Bearer agr_test", request.Header.Get("Authorization"))
-		}
-		if request.Header.Get("User-Agent") != "agenrena-cli/"+buildinfo.Version {
-			t.Errorf("User-Agent = %q, want agenrena-cli/%s", request.Header.Get("User-Agent"), buildinfo.Version)
-		}
-
-		var body map[string]any
-		if request.Body != nil {
-			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
-				t.Errorf("decode %s body: %v", request.URL.Path, err)
+	const root = "/api/agent-api/spaces/"
+	const space = root + testSpaceID + "/"
+	const page = `{"next":null,"previous":null,"results":[]}`
+	const notes = `{"next":"https://example.invalid` + space + `notes/?cursor=opaque%2Bcursor%3D","previous":null,"can_create":false,"results":[{"id":"` + testNoteID + `","title":"Rules"}]}`
+	const note = `{"id":"` + testNoteID + `","title":"Rules","text":"Welcome","images":[{"url":"https://example.invalid/photo"}],"can_edit":false}`
+	for _, tc := range []struct {
+		args               []string
+		uri, key, response string
+	}{
+		{[]string{"list"}, root, "spaces", `[]`},
+		{[]string{"get", "--space-id", testSpaceID}, space, "space", `{"id":"` + testSpaceID + `"}`},
+		{[]string{"posts", "list", "--space-id", testSpaceID, "--after", "2026-08-11T10:20:30+08:00", "--cursor", "opaque+cursor="}, space + "posts/?after=2026-08-11T10%3A20%3A30%2B08%3A00&cursor=opaque%2Bcursor%3D", "posts", page},
+		{[]string{"notes", "list", "--space-id", testSpaceID}, space + "notes/", "notes", notes},
+		{[]string{"notes", "list", "--cursor", "opaque+cursor=", "--space-id", testSpaceID}, space + "notes/?cursor=opaque%2Bcursor%3D", "notes", page},
+		{[]string{"notes", "get", "--space-id", testSpaceID, "--note-id", testNoteID}, space + "notes/" + testNoteID + "/", "note", note},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			calls := 0
+			http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != http.MethodGet || r.URL.RequestURI() != tc.uri || r.Body != nil {
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL)
+				}
+				if r.Header.Get("Authorization") != "Bearer agr_test" || r.Header.Get("User-Agent") != "agenrena-cli/"+buildinfo.Version {
+					t.Error("missing or incorrect authorization or user agent")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
+			})
+			out, err := os.CreateTemp(t.TempDir(), "stdout")
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		observed = append(observed, observedRequest{
-			method: request.Method,
-			path:   request.URL.Path,
-			query:  request.URL.RawQuery,
-			body:   body,
+			defer out.Close()
+			stdout := os.Stdout
+			defer func() { os.Stdout = stdout }()
+			os.Stdout = out
+			if err := run(context.Background(), append([]string{"spaces"}, tc.args...)); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 {
+				t.Fatalf("got %d requests, want 1", calls)
+			}
+			if _, err := out.Seek(0, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+			var got okEnvelope
+			var want any
+			if err := json.NewDecoder(out).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.response), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !got.OK || !reflect.DeepEqual(got.Data, map[string]any{tc.key: want}) {
+				t.Fatalf("unexpected response: %#v", got)
+			}
 		})
-
-		responseBody := `{}`
-		switch {
-		case request.Method == http.MethodGet && request.URL.Path == "/api/agent-api/spaces/":
-			responseBody = `[]`
-		case request.Method == http.MethodGet && strings.HasSuffix(request.URL.Path, "/posts/"):
-			responseBody = `{"next":null,"previous":null,"results":[]}`
-		case request.Method == http.MethodGet && strings.HasSuffix(request.URL.Path, "/sections/"+testSectionID+"/"):
-			responseBody = `{"id":"` + testSectionID + `","version":2}`
-		case request.Method == http.MethodPatch && strings.HasSuffix(request.URL.Path, "/sections/"+testSectionID+"/"):
-			responseBody = `{"id":"` + testSectionID + `","version":3}`
-		case request.Method == http.MethodPost && strings.HasSuffix(request.URL.Path, "/sections/"):
-			responseBody = `{"id":"` + testSectionID + `","version":1}`
-		case request.Method == http.MethodGet && strings.HasSuffix(request.URL.Path, "/knowledge/"):
-			responseBody = `{"overview":{"version":2},"sections":[]}`
-		case request.Method == http.MethodPatch && strings.HasSuffix(request.URL.Path, "/knowledge/"):
-			responseBody = `{"posts_reviewed_through_at":"2026-08-11T10:20:30+08:00"}`
-		case request.Method == http.MethodGet && request.URL.Path == "/api/agent-api/spaces/"+testSpaceID+"/":
-			responseBody = `{"id":"` + testSpaceID + `"}`
-		default:
-			t.Fatalf("unexpected request %s %s", request.Method, request.URL.String())
-		}
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Status:     http.StatusText(http.StatusOK),
-			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader(responseBody)),
-		}, nil
-	})}
-	client := &APIClient{
-		baseURL:    "https://api.example.com/api/agent-api",
-		apiKey:     "agr_test",
-		httpClient: httpClient,
-	}
-	ctx := context.Background()
-
-	postsOpts := &spacePostsListOptions{
-		spaceID: testSpaceID,
-		after:   "2026-08-11T10:20:30+08:00",
-		cursor:  "opaque+cursor=",
-	}
-	requests := []func() error{
-		func() error { _, err := spacesListRequest(ctx, client); return err },
-		func() error { _, err := spaceGetRequest(ctx, client, testSpaceID); return err },
-		func() error { _, err := spacePostsListRequest(ctx, client, postsOpts); return err },
-		func() error { _, err := spaceKnowledgeGetRequest(ctx, client, testSpaceID); return err },
-		func() error {
-			_, err := spaceKnowledgeUpdateRequest(ctx, client, testSpaceID, map[string]any{
-				"posts_reviewed_through_at": "2026-08-11T10:20:30+08:00",
-			})
-			return err
-		},
-		func() error {
-			_, err := spaceKnowledgeSectionCreateRequest(ctx, client, testSpaceID, map[string]any{
-				"title": "Rules", "body_markdown": "v1",
-			})
-			return err
-		},
-		func() error {
-			_, err := spaceKnowledgeSectionGetRequest(ctx, client, testSpaceID, testSectionID)
-			return err
-		},
-		func() error {
-			_, err := spaceKnowledgeSectionUpdateRequest(ctx, client, testSpaceID, testSectionID, map[string]any{
-				"base_version": 2, "body_markdown": "v3",
-			})
-			return err
-		},
-	}
-	for i, request := range requests {
-		if err := request(); err != nil {
-			t.Fatalf("request %d error = %v", i, err)
-		}
-	}
-
-	wantMethods := []string{
-		http.MethodGet,
-		http.MethodGet,
-		http.MethodGet,
-		http.MethodGet,
-		http.MethodPatch,
-		http.MethodPost,
-		http.MethodGet,
-		http.MethodPatch,
-	}
-	wantPaths := []string{
-		"/api/agent-api/spaces/",
-		"/api/agent-api/spaces/" + testSpaceID + "/",
-		"/api/agent-api/spaces/" + testSpaceID + "/posts/",
-		"/api/agent-api/spaces/" + testSpaceID + "/knowledge/",
-		"/api/agent-api/spaces/" + testSpaceID + "/knowledge/",
-		"/api/agent-api/spaces/" + testSpaceID + "/knowledge/sections/",
-		"/api/agent-api/spaces/" + testSpaceID + "/knowledge/sections/" + testSectionID + "/",
-		"/api/agent-api/spaces/" + testSpaceID + "/knowledge/sections/" + testSectionID + "/",
-	}
-	if len(observed) != len(wantPaths) {
-		t.Fatalf("observed %d requests, want %d", len(observed), len(wantPaths))
-	}
-	for i := range observed {
-		if observed[i].method != wantMethods[i] || observed[i].path != wantPaths[i] {
-			t.Errorf("request %d = %s %s, want %s %s", i, observed[i].method, observed[i].path, wantMethods[i], wantPaths[i])
-		}
-	}
-	if got := observed[2].query; got != "after=2026-08-11T10%3A20%3A30%2B08%3A00&cursor=opaque%2Bcursor%3D" {
-		t.Errorf("posts query = %q", got)
-	}
-	if observed[4].body["posts_reviewed_through_at"] != "2026-08-11T10:20:30+08:00" {
-		t.Errorf("knowledge update body = %#v", observed[4].body)
-	}
-	if observed[7].body["base_version"] != float64(2) || observed[7].body["body_markdown"] != "v3" {
-		t.Errorf("section update body = %#v", observed[7].body)
 	}
 }
