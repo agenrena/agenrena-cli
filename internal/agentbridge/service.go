@@ -116,6 +116,9 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 	}
 	warnings := []string{}
 	if err := apiClient.RegisterAgent(ctx, params.Agent); err != nil {
+		if apiErr, ok := err.(*APIError); ok && isVersionUnsupported(apiErr) {
+			return InitializeResult{}, versionUnsupportedError(apiErr)
+		}
 		if isAuthenticationError(err) {
 			return InitializeResult{}, bridgeError("AUTH_INVALID", "Agenrena authentication was rejected", false)
 		}
@@ -133,8 +136,14 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 	socket, err := service.dialWebSocket(connectCtx, authenticatedURL)
 	connectCancel()
 	if err != nil {
-		if isAuthenticationError(err) {
-			return InitializeResult{}, bridgeError("AUTH_INVALID", "Agenrena WebSocket authentication was rejected", false)
+		verdict := classifyUpgradeFailure(ctx, err, apiClient.ProbeAgent)
+		if verdict.Fatal != nil {
+			return InitializeResult{}, verdict.Fatal
+		}
+		if verdict.Throttled {
+			throttled := wrapBridgeError("RATE_LIMITED", "Agenrena WebSocket connections are temporarily rate limited", true, err)
+			throttled.RetryAfterMS = verdict.RetryAfter.Milliseconds()
+			return InitializeResult{}, throttled
 		}
 		return InitializeResult{}, wrapBridgeError("NETWORK_ERROR", "could not connect to the Agenrena WebSocket", true, err)
 	}
@@ -326,6 +335,7 @@ func (service *Service) connectionLoop(authenticatedURL string, initial *WebSock
 	defer service.wg.Done()
 	socket := initial
 	attempt := 0
+	var minWait time.Duration
 	for {
 		_ = service.consumeConnection(socket)
 		_ = socket.Close()
@@ -335,6 +345,10 @@ func (service *Service) connectionLoop(authenticatedURL string, initial *WebSock
 		}
 		attempt++
 		backoff := service.reconnectDelay(attempt)
+		if minWait > backoff {
+			backoff = minWait
+		}
+		minWait = 0
 		service.emit(Event{Method: "bridge/status", Params: Status{
 			State: "reconnecting", Attempt: attempt, RetryInMS: backoff.Milliseconds(),
 		}})
@@ -345,8 +359,15 @@ func (service *Service) connectionLoop(authenticatedURL string, initial *WebSock
 		next, dialErr := service.dialWebSocket(connectCtx, authenticatedURL)
 		cancel()
 		if dialErr != nil {
-			if isAuthenticationError(dialErr) {
-				fatal := bridgeError("AUTH_INVALID", "Agenrena WebSocket authentication is no longer valid", false)
+			var probe func(context.Context) error
+			if service.api != nil {
+				probe = service.api.ProbeAgent
+			}
+			probeCtx, probeCancel := context.WithTimeout(service.ctx, 20*time.Second)
+			verdict := classifyUpgradeFailure(probeCtx, dialErr, probe)
+			probeCancel()
+			minWait = verdict.RetryAfter
+			if fatal := verdict.Fatal; fatal != nil {
 				service.emit(Event{Method: "bridge/status", Params: Status{State: "fatal", Error: fatal}})
 				select {
 				case service.fatal <- fatal:

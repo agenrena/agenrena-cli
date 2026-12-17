@@ -338,7 +338,21 @@ A fatal notification includes an error object and is followed by a non-zero
 process exit:
 
 ```json
-{"jsonrpc":"2.0","method":"bridge/status","params":{"state":"fatal","error":{"code":"AUTH_INVALID","message":"Agenrena authentication is no longer valid","recoverable":false}}}
+{"jsonrpc":"2.0","method":"bridge/status","params":{"state":"fatal","error":{"code":"AUTH_INVALID","message":"Agenrena WebSocket authentication was rejected","recoverable":false}}}
+```
+
+A rejected WebSocket upgrade is classified by its HTTP status:
+
+| Status | Result |
+| --- | --- |
+| 401 | Fatal `AUTH_INVALID`. |
+| 426 | Fatal `CLI_VERSION_UNSUPPORTED` with `params` from the server. |
+| 429 | Reconnect after at least `Retry-After`. |
+| 403 | Older servers return 403 for every rejection. The bridge calls `GET /agents/me/` and applies the rules above for 401, 426 and 429. A 403 from the probe means `AUTH_INVALID`. A successful probe means the WebSocket connection was rate limited. |
+| Other | Reconnect with backoff. |
+
+```json
+{"jsonrpc":"2.0","method":"bridge/status","params":{"state":"fatal","error":{"code":"CLI_VERSION_UNSUPPORTED","message":"Agenrena requires CLI 0.27.0 or newer; update the Agenrena CLI","recoverable":false,"params":{"min_cli_version":"0.27.0","cli_version":"0.26.0","reason":"version_too_old"}}}}
 ```
 
 ### `messages/received`
@@ -608,6 +622,7 @@ Initial stable application codes are:
 | `PROTOCOL_UNSUPPORTED` | false | Requested protocol version is unsupported. |
 | `AUTH_REQUIRED` | false | CLI has no Agenrena credential. |
 | `AUTH_INVALID` | false | Stored credential was rejected. |
+| `CLI_VERSION_UNSUPPORTED` | false | Agenrena requires a newer CLI. `params.min_cli_version` names the minimum. Hosts should offer an update, not a new credential. |
 | `BRIDGE_IN_USE` | false | Another process owns this credential. |
 | `ROUTE_INVALID` | false | Route is malformed or unsupported. |
 | `HANDOFF_UNSUPPORTED` | false | Route has no delegated conversation to hand off. |

@@ -33,6 +33,7 @@ type APIClient struct {
 
 type APIError struct {
 	Fields     any
+	Params     any
 	Status     int
 	Code       string
 	Message    string
@@ -44,6 +45,13 @@ func (err *APIError) Error() string { return err.Message }
 
 func (err *APIError) Retryable() bool {
 	return !err.Ambiguous && (err.Status == 0 || err.Status == http.StatusTooManyRequests || err.Status >= 500)
+}
+
+// ProbeAgent asks the REST API whether this key and CLI version are accepted.
+// It explains WebSocket rejections from servers that only answer HTTP 403.
+func (client *APIClient) ProbeAgent(ctx context.Context) error {
+	_, err := client.doJSONOnce(ctx, http.MethodGet, "/agents/me/", nil)
+	return err
 }
 
 func (client *APIClient) RegisterAgent(ctx context.Context, agent AgentInfo) error {
@@ -446,6 +454,9 @@ func decodeAgentAPIError(response *http.Response, raw []byte) *APIError {
 			if fields, exists := nested["fields"]; exists {
 				result.Fields = fields
 			}
+			if params, exists := nested["params"]; exists {
+				result.Params = params
+			}
 			result.Code = firstNonEmpty(valueString(nested["code"]), result.Code)
 			result.Message = firstNonEmpty(valueString(nested["message"]), result.Message)
 		}
@@ -466,6 +477,9 @@ func apiRPCError(err error, idempotent bool) error {
 	}
 	if apiErr.Ambiguous && !idempotent {
 		return bridgeError("DELIVERY_UNKNOWN", "message delivery outcome is unknown", false)
+	}
+	if isVersionUnsupported(apiErr) {
+		return versionUnsupportedError(apiErr)
 	}
 	code := "API_ERROR"
 	if strings.HasPrefix(apiErr.Code, "DISCOVERY_INQUIRY_") ||

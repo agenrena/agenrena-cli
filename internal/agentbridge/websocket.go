@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"strings"
@@ -114,7 +116,7 @@ func DialWebSocket(ctx context.Context, rawURL string, maxSize int, userAgent st
 		return nil, err
 	}
 	if response.status != 101 {
-		return nil, fmt.Errorf("WebSocket server rejected the upgrade with HTTP %d", response.status)
+		return nil, upgradeRejected(response, reader)
 	}
 	if !strings.EqualFold(response.headers["upgrade"], "websocket") || !headerToken(response.headers["connection"], "upgrade") {
 		return nil, fmt.Errorf("WebSocket upgrade response is missing required headers")
@@ -184,6 +186,29 @@ func readHTTPUpgrade(reader *bufio.Reader) (upgradeResponse, error) {
 		}
 	}
 	return upgradeResponse{status: status, headers: headers}, nil
+}
+
+// upgradeRejected turns a non-101 upgrade response into the same *APIError a
+// REST call returns, so the status, error code, params and Retry-After survive.
+func upgradeRejected(response upgradeResponse, reader *bufio.Reader) *APIError {
+	const maxBody = 64 * 1024
+	var body []byte
+	if headerToken(response.headers["transfer-encoding"], "chunked") {
+		body, _ = io.ReadAll(io.LimitReader(httputil.NewChunkedReader(reader), maxBody))
+	} else if length, err := strconv.Atoi(response.headers["content-length"]); err == nil && length > 0 {
+		body, _ = io.ReadAll(io.LimitReader(reader, int64(min(length, maxBody))))
+	}
+	header := http.Header{}
+	for name, value := range response.headers {
+		header.Set(name, value)
+	}
+	apiErr := decodeAgentAPIError(&http.Response{
+		StatusCode: response.status,
+		Status:     fmt.Sprintf("%d %s", response.status, http.StatusText(response.status)),
+		Header:     header,
+	}, body)
+	apiErr.Message = fmt.Sprintf("WebSocket server rejected the upgrade with HTTP %d (%s)", response.status, apiErr.Code)
+	return apiErr
 }
 
 func headerToken(value, target string) bool {
