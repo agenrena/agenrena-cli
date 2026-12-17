@@ -27,6 +27,7 @@ var inboundFileTypes = map[string]string{
 	".md": "text/markdown", ".json": "application/json",
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 const (
@@ -152,7 +153,7 @@ func (store *MediaStore) Materialize(ctx context.Context, messageID string, sour
 			kind = "image"
 		}
 		result = append(result, MaterializedMedia{
-			ID: source.ID, Kind: kind, Path: absolute, MIMEType: mimeType, SizeBytes: len(data),
+			ID: source.ID, Kind: kind, Name: source.Name, Path: absolute, MIMEType: mimeType, SizeBytes: len(data),
 			Width: width, Height: height,
 		})
 	}
@@ -373,7 +374,7 @@ func detectedFileType(name string, data []byte) (string, string, bool) {
 	switch extension {
 	case ".pdf":
 		ok = bytes.HasPrefix(data, []byte("%PDF-"))
-	case ".docx", ".xlsx":
+	case ".docx", ".xlsx", ".pptx":
 		ok = bytes.HasPrefix(data, []byte("PK\x03\x04"))
 	default:
 		// Text may use a legacy encoding such as Big5; only reject binary content.

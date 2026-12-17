@@ -73,6 +73,9 @@ func (client *APIClient) SendMessage(ctx context.Context, params SendParams) (Se
 	if err != nil {
 		return SendResult{}, err
 	}
+	if params.Location != nil {
+		return client.sendLocation(ctx, route, params)
+	}
 	if params.Showcase != nil {
 		return client.sendShowcase(ctx, route, params)
 	}
@@ -91,7 +94,7 @@ func (client *APIClient) SendMessage(ctx context.Context, params SendParams) (Se
 		return SendResult{}, bridgeError("MESSAGE_INVALID", "message format must be plain or markdown", false)
 	}
 	if len(params.Media) > defaultMaxMediaCount {
-		return SendResult{}, bridgeError("MESSAGE_INVALID", "a message may contain at most 9 images", false)
+		return SendResult{}, bridgeError("MESSAGE_INVALID", "a message may contain at most 9 attachments", false)
 	}
 	if params.Text == "" && len(params.Media) == 0 {
 		return SendResult{}, bridgeError("MESSAGE_INVALID", "message requires text or media", false)
@@ -106,51 +109,67 @@ func (client *APIClient) SendMessage(ctx context.Context, params SendParams) (Se
 		return SendResult{}, bridgeError("MESSAGE_INVALID", "clientMessageId exceeds 100 characters", false)
 	}
 
+	imageInputs, files, err := prepareAttachments(route, params.Media)
+	if err != nil {
+		return SendResult{}, err
+	}
 	var images []map[string]any
-	if len(params.Media) > 0 {
+	if len(imageInputs) > 0 {
 		source := route.Source
-		if source == "" && route.ConversationID != "" {
+		if source == "" {
 			source = "agenrena"
 		}
-		if source == "" {
-			return SendResult{}, bridgeError("ROUTE_INVALID", "image sending requires a source-qualified route", false)
+		images, err = client.prepareAndUploadImages(ctx, source, imageInputs)
+		if err != nil {
+			return SendResult{}, err
 		}
-		images, err = client.prepareAndUploadImages(ctx, source, params.Media)
+	}
+	// Complete uploads before publishing any visible part of the reply.
+	fileIDs := make([]string, len(files))
+	for i, file := range files {
+		fileIDs[i], err = client.uploadDocument(ctx, file)
 		if err != nil {
 			return SendResult{}, err
 		}
 	}
 
-	messageIDs := []string{}
-	if params.Text != "" {
-		body := outboundMessageBody(route, params.ClientMessageID, params.ReplyTo)
-		body["message_type"] = "text"
-		body["text"] = params.Text
-		body["text_format"] = params.Format
-		messageID, err := client.sendOutboundMessage(ctx, body)
-		if err != nil {
-			return SendResult{}, err
+	var messageIDs []string
+	send := func(part string, fields map[string]any) error {
+		id, replyTo := params.ClientMessageID, params.ReplyTo
+		if len(messageIDs) > 0 {
+			id, replyTo = derivedClientMessageID(id, part), ""
 		}
-		messageIDs = append(messageIDs, messageID)
-	}
-	if len(images) > 0 {
-		clientMessageID := params.ClientMessageID
-		replyTo := params.ReplyTo
-		if params.Text != "" {
-			clientMessageID = derivedClientMessageID(params.ClientMessageID, "image")
-			replyTo = ""
+		body := outboundMessageBody(route, id, replyTo)
+		for key, value := range fields {
+			body[key] = value
 		}
-		body := outboundMessageBody(route, clientMessageID, replyTo)
-		body["message_type"] = "image"
-		body["images"] = images
 		messageID, err := client.sendOutboundMessage(ctx, body)
+		if err == nil && messageID == "" {
+			err = bridgeError("DELIVERY_UNKNOWN", "message send returned no message id", false)
+		}
 		if err != nil {
 			if len(messageIDs) > 0 {
-				err = partialDeliveryError(err, "image", messageIDs)
+				return partialDeliveryError(err, part, messageIDs)
 			}
-			return SendResult{}, err
+			return err
 		}
 		messageIDs = append(messageIDs, messageID)
+		return nil
+	}
+	if params.Text != "" {
+		if err := send("text", map[string]any{"message_type": "text", "text": params.Text, "text_format": params.Format}); err != nil {
+			return SendResult{}, err
+		}
+	}
+	if len(images) > 0 {
+		if err := send("image", map[string]any{"message_type": "image", "images": images}); err != nil {
+			return SendResult{}, err
+		}
+	}
+	for i, id := range fileIDs {
+		if err := send(fmt.Sprintf("file-%d", i+1), map[string]any{"message_type": "file", "file_id": id}); err != nil {
+			return SendResult{}, err
+		}
 	}
 
 	messageID := messageIDs[len(messageIDs)-1]
@@ -482,7 +501,8 @@ func apiRPCError(err error, idempotent bool) error {
 		return versionUnsupportedError(apiErr)
 	}
 	code := "API_ERROR"
-	if strings.HasPrefix(apiErr.Code, "DISCOVERY_INQUIRY_") ||
+	if strings.HasPrefix(apiErr.Code, "CHAT_FILE_") || strings.HasPrefix(apiErr.Code, "CHAT_ATTACHMENT_") ||
+		apiErr.Code == "CHAT_LOCATION_INVALID" || strings.HasPrefix(apiErr.Code, "DISCOVERY_INQUIRY_") ||
 		strings.HasPrefix(apiErr.Code, "BUSINESS_HANDOFF_") ||
 		strings.HasPrefix(apiErr.Code, "INPUT_REQUEST_") || strings.HasPrefix(apiErr.Code, "SHOWCASE_") || apiErr.Code == "CHANNEL_MESSAGE_TYPE_UNSUPPORTED" ||
 		apiErr.Code == "BUSINESS_SERVICE_REPLY_WINDOW_EXPIRED" ||

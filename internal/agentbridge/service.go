@@ -50,6 +50,8 @@ type Service struct {
 	fatal       chan *RPCError
 	wg          sync.WaitGroup
 	rtc         *RTCHelperManager
+	replyTypes  map[string]replyTypes
+	replyRoutes []string
 }
 
 func NewService(config Config) *Service {
@@ -171,7 +173,7 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 		ServerInfo:      ServerInfo{Name: "agenrena-agent-bridge", Version: service.config.ServerVersion},
 		State:           "connected",
 		Capabilities: ServerCapabilities{
-			InboundMedia: true, OutboundMedia: true,
+			InboundMedia: true, OutboundMedia: true, OutboundFiles: true, OutboundLocations: true,
 			MessageTypes: append(append([]string{}, InboundMessageTypes...), "batch"),
 			Handoff:      true, Calls: true, TurnUpdates: true, PublicEvents: true,
 		},
@@ -257,13 +259,72 @@ func emptyAsNil(value string) any {
 	return value
 }
 
+type replyTypes struct {
+	file, location bool
+}
+
+// SupportsReply uses the backend's channel metadata, never the message text.
+func SupportsReply(capabilities map[string]any, kind string) bool {
+	switch values := capabilities["supported_reply_types"].(type) {
+	case []any:
+		for _, item := range values {
+			if item == kind {
+				return true
+			}
+		}
+	case []string:
+		for _, item := range values {
+			if item == kind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A web chat uses the same route shape as a native conversation. Check the
+// latest channel restrictions before a plugin can start a document upload.
+// A trusted host may replay a durable send after restarting the stdio bridge,
+// before the first inbound notification. The API still authorizes every send.
+func (service *Service) rememberReplyTypes(message *IncomingMessage) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.replyTypes == nil {
+		service.replyTypes = make(map[string]replyTypes)
+	}
+	// Keep the preflight cache bounded for long-lived business agents.
+	const maxRoutes = 4096
+	if _, known := service.replyTypes[message.Route]; !known {
+		if len(service.replyRoutes) >= maxRoutes {
+			delete(service.replyTypes, service.replyRoutes[0])
+			service.replyRoutes = service.replyRoutes[1:]
+		}
+		service.replyRoutes = append(service.replyRoutes, message.Route)
+	}
+	service.replyTypes[message.Route] = replyTypes{
+		file:     SupportsReply(message.Capabilities, "file"),
+		location: SupportsReply(message.Capabilities, "location"),
+	}
+}
+
 func (service *Service) Send(ctx context.Context, params SendParams) (SendResult, error) {
 	service.mu.Lock()
 	apiClient := service.api
+	allowed, known := service.replyTypes[strings.TrimSpace(params.Route)]
 	initialized := service.initialized && !service.closed
 	service.mu.Unlock()
 	if !initialized || apiClient == nil {
 		return SendResult{}, bridgeError("NOT_INITIALIZED", "bridge is not initialized", false)
+	}
+	if known {
+		if params.Location != nil && !allowed.location {
+			return SendResult{}, bridgeError("CHANNEL_MESSAGE_TYPE_UNSUPPORTED", "this channel does not support locations", false)
+		}
+		for _, item := range params.Media {
+			if item.Kind == "file" && !allowed.file {
+				return SendResult{}, bridgeError("CHANNEL_MESSAGE_TYPE_UNSUPPORTED", "this channel does not support files", false)
+			}
+		}
 	}
 	return apiClient.SendMessage(ctx, params)
 }
@@ -475,6 +536,7 @@ func (service *Service) consumeConnection(socket *WebSocketConnection) error {
 			continue
 		}
 		if message != nil {
+			service.rememberReplyTypes(message)
 			service.emit(Event{Method: "messages/received", Params: message})
 		}
 	}

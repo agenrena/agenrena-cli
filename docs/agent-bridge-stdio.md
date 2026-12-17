@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.13.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
@@ -182,7 +182,7 @@ the Agent from producing and delivering its final durable reply.
 
 ### `messages/send`
 
-Sends text and/or image media to the route received with an inbound message.
+Sends a reply to the route received with an inbound message.
 
 Request:
 
@@ -197,13 +197,14 @@ Fields:
 | `route` | yes | Opaque route issued by the CLI. |
 | `replyTo` | no | Inbound message ID being replied to. |
 | `clientMessageId` | no | Stable idempotency ID for this logical outbound message. |
-| `text` | conditional | Text content. Required for `showcase`, or when neither `media` nor `inputRequest` supplies content. |
+| `text` | conditional | Required for `showcase` and for replies without media, a location or a form. |
 | `format` | no | `plain` or `markdown`; default is `plain`. |
-| `media` | conditional | Zero to nine image inputs for ordinary image sends. |
+| `media` | conditional | Up to nine attachments across images and documents. |
+| `location` | no | A single fixed map pin, sent on its own. |
 | `showcase` | no | Ordered display-only items with required `text`; see [showcases](#display-only-showcases). |
 | `inputRequest` | no | Customer form; cannot be combined with `showcase` or `media`. |
 
-Each media input contains exactly one of:
+For an image, omit `kind` or set it to `image`. Supply exactly one path or URL.
 
 ```json
 {"path":"/absolute/path/to/image.png"}
@@ -220,10 +221,46 @@ creation. Each outbound original image must be no larger than 5 MiB. Outbound
 image input supports JPEG, PNG, and GIF in v1; WebP input is rejected with
 `MEDIA_INVALID` by the current dependency-free CLI build.
 
-When both `text` and `media` are present, the CLI uploads all media first and
-then creates two platform messages in order: a text message followed by one
-image message containing all media. The two REST payloads never mix `text` and
-`images`. `replyTo` is attached to the first message only.
+Check both the initialization flags and the current inbound
+`capabilities.supported_reply_types` before sending a file or location.
+The flags describe this CLI's features. The inbound list describes channel
+support. LINE, Web Chat and Discovery inquiries cannot receive either type.
+Hosts must enforce these restrictions even when replaying after a restart.
+
+#### Documents
+
+With `outboundFiles` and the `file` reply type, set `kind` to `file` and pass
+an absolute local `path`. The optional display `name` must have the same
+extension and contain no path separators. The default is the local basename.
+The host must authorize each file for the recipient before calling the RPC.
+The generic stdio process trusts the host to select paths. Codex and Claude
+restrict `attach_file` to their workspace and files received in the current turn.
+
+```json
+{"jsonrpc":"2.0","id":20,"method":"messages/send","params":{"route":"<route>","replyTo":"<incoming ID>","clientMessageId":"report-1","text":"Here is your report.","media":[{"kind":"file","path":"/workspace/report.pdf"}]}}
+```
+
+PDF, DOCX, XLSX, PPTX, CSV, TXT, MD and JSON files must contain 1 to
+10,000,000 bytes each. A request can contain up to 50 MiB of documents.
+The CLI uploads originals with the signed headers returned by
+`/channels/messages/files/presign/`. It completes uploads before sending text,
+then one grouped image message, then one message per document in input order.
+Empty parts are skipped. Only the first part carries `replyTo`.
+
+#### Fixed locations
+
+With `outboundLocations` and the `location` reply type, send one fixed pin
+per request. Supply finite latitude (−90 to 90) and longitude (−180 to 180).
+Optional fields are `label` (200 characters), `address` (500 characters)
+and a nonempty `google_place_id`. Omit text, media, forms and showcases.
+The format must be plain or omitted. The runtime tool `send_location` sends
+immediately and binds the route and reply anchor to the current turn.
+
+```json
+{"jsonrpc":"2.0","id":21,"method":"messages/send","params":{"route":"<route>","clientMessageId":"pin-1","location":{"latitude":25.033964,"longitude":121.564468,"label":"Taipei 101"}}}
+```
+
+#### Delivery and retries
 
 If `clientMessageId` is absent, the CLI must generate one before its first
 network attempt and reuse it for every internal retry. A plugin retrying an
@@ -396,7 +433,7 @@ bridge replaces it with an English description an agent can act on. Original
 | --- | --- | --- |
 | `audio` | `[Voice message, 5s, transcribed] <transcript>`; without a backend transcript, `[Voice message, 5s; transcript unavailable]`. | none |
 | `video` | `[Video, 12s]` and a note that the attached image is a single frame, not a separate photo. | one `video_thumbnail` image; omitted (with `preview unavailable`) if it cannot be downloaded |
-| `file` | `[File: name (size)]`. Unsupported types, or files that cannot be downloaded or do not match their extension, add `The file content is not available.` | PDF, txt, csv, md, json, docx, or xlsx: one `file` item at a local path; otherwise none |
+| `file` | `[File: name (size)]`. Unsupported types, or files that cannot be downloaded or do not match their extension, add `The file content is not available.` | PDF, txt, csv, md, json, docx, xlsx, or pptx: one `file` item with a local path and the original `name`; otherwise none |
 | `location` | `[Location] label`, address, coordinates, and a Google Maps link. | none |
 | `gift` | `[Gift: name by creator] greeting`. | none |
 | `share` | `[Shared kind: title] description`, then any accompanying text. | none |
@@ -404,10 +441,10 @@ bridge replaces it with an English description an agent can act on. Original
 
 The backend records every upload as `application/octet-stream`, so the bridge
 derives a file's type from its name and checks the downloaded content (`%PDF-`,
-a zip header for docx/xlsx, no NUL bytes for text). Whether a runtime can open
+a zip header for docx/xlsx/pptx, no NUL bytes for text). Whether a runtime can open
 each type is up to it: the Codex runtime is given the path for all of them; the
 Claude Code runtime, which may not run commands, is given the path for PDF and
-text files and told that docx/xlsx content is unavailable.
+text files and told that docx/xlsx/pptx content is unavailable.
 
 ### Ordered batches
 
@@ -628,6 +665,8 @@ Initial stable application codes are:
 | `HANDOFF_UNSUPPORTED` | false | Route has no delegated conversation to hand off. |
 | `MESSAGE_INVALID` | false | Message lacks valid text/media or exceeds limits. |
 | `MEDIA_INVALID` | false | Media path, URL, type, dimensions, or bytes are invalid. |
+| `CHAT_LOCATION_INVALID` | false | Invalid coordinates, fields or mixed message content. |
+| `CHANNEL_MESSAGE_TYPE_UNSUPPORTED` | false | This channel cannot receive the requested reply type. |
 | `MEDIA_FORMAT_UNSUPPORTED` | false | Requested call audio sample rate is unsupported. |
 | `RATE_LIMITED` | true | Agenrena requested a delayed retry. |
 | `NETWORK_ERROR` | true | A transport request failed before a known result. |
@@ -644,7 +683,7 @@ Inbound delivery is at least once. Plugins must deduplicate by inbound `id`.
 There is no acknowledgement method in v1.
 
 Outbound requests are at most one logical operation when Agenrena honors
-`clientMessageId`. A logical text-and-media operation fans out to two platform
+`clientMessageId`. A logical text-and-media operation can produce multiple platform
 messages with stable derived IDs. The CLI must reuse those IDs across its
 internal retries. If it cannot determine whether an unkeyed request succeeded,
 it returns `DELIVERY_UNKNOWN` rather than retrying blindly.
@@ -671,7 +710,8 @@ response blocks unrelated notifications.
 Version 1 includes text, images, stickers as inbound images, showcases, described
 audio/video/file/location/gift/share messages, reply context,
 agent metadata registration, connection status, transient turn lifecycle
-updates, text/image/showcase and customer-form sending, and returning a conversation to its human owner.
+updates, sending text, images, documents, locations, showcases and customer forms,
+and returning a conversation to its human owner.
 
 Version 1 deliberately excludes:
 
@@ -680,7 +720,7 @@ Version 1 deliberately excludes:
 - event acknowledgement and replay control;
 - generic chat typing indicators unrelated to an Agent turn;
 - message edit, delete, and reaction operations;
-- audio, video, and document upload;
+- audio and video upload;
 - binary stdio frames;
 - streaming partial agent responses;
 - plugin discovery or agent execution inside the generic bridge.

@@ -16,11 +16,14 @@ import (
 )
 
 type Media struct {
+	Name string `json:"name,omitempty"`
 	ID   string `json:"id,omitempty"`
 	Kind string `json:"kind,omitempty"`
 	Path string `json:"path,omitempty"`
 	URL  string `json:"url,omitempty"`
 	Data string `json:"data,omitempty"`
+
+	document []byte // In-memory snapshot until stageMedia writes the private copy.
 }
 
 type Reply struct {
@@ -147,6 +150,7 @@ func (store *StateStore) Record(reply Reply) (Reply, error) {
 	next.Sessions[reply.Route] = reply.ThreadID
 	next.PendingReplies[reply.InboundMessageID] = reply
 	if err := atomicWriteJSON(store.path, next); err != nil {
+		store.removeStagedMedia(reply)
 		return Reply{}, err
 	}
 	store.data = next
@@ -156,6 +160,7 @@ func (store *StateStore) Record(reply Reply) (Reply, error) {
 func (store *StateStore) CompleteWithoutReply(inboundMessageID, route, threadID string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	reply := store.data.PendingReplies[inboundMessageID]
 	next := store.completedState(inboundMessageID)
 	if threadID != "" {
 		next.Sessions = maps.Clone(store.data.Sessions)
@@ -165,6 +170,7 @@ func (store *StateStore) CompleteWithoutReply(inboundMessageID, route, threadID 
 		return err
 	}
 	store.data = next
+	store.removeStagedMedia(reply)
 	return nil
 }
 
@@ -177,6 +183,11 @@ func (store *StateStore) MarkSent(id string) error {
 		return err
 	}
 	store.data = next
+	store.removeStagedMedia(reply)
+	return nil
+}
+
+func (store *StateStore) removeStagedMedia(reply Reply) {
 	mediaRoot, _ := filepath.Abs(filepath.Join(filepath.Dir(store.path), "outbound"))
 	for _, media := range reply.Media {
 		if media.Path == "" {
@@ -187,7 +198,6 @@ func (store *StateStore) MarkSent(id string) error {
 			_ = os.Remove(resolved)
 		}
 	}
-	return nil
 }
 
 func (store *StateStore) completedState(id string) stateData {
@@ -212,7 +222,7 @@ func (store *StateStore) completedState(id string) stateData {
 
 func (store *StateStore) stageMedia(media []Media, clientMessageID string) ([]Media, error) {
 	if len(media) > maxOutboundMediaCount {
-		return nil, fmt.Errorf("a reply may contain at most %d images", maxOutboundMediaCount)
+		return nil, fmt.Errorf("a reply may contain at most %d attachments", maxOutboundMediaCount)
 	}
 	if len(media) == 0 {
 		return []Media{}, nil
@@ -226,9 +236,15 @@ func (store *StateStore) stageMedia(media []Media, clientMessageID string) ([]Me
 	}
 	prefix := sanitizeMediaPrefix(clientMessageID)
 	staged := make([]Media, 0, len(media))
+	committed := false
+	defer func() {
+		if !committed {
+			store.removeStagedMedia(Reply{Media: staged})
+		}
+	}()
 	total := 0
 	for index, value := range media {
-		if value.URL != "" {
+		if value.Kind != "file" && value.URL != "" {
 			parsed, err := url.Parse(value.URL)
 			if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
 				return nil, errors.New("Codex generated image URL must be an absolute HTTPS URL without credentials")
@@ -236,20 +252,27 @@ func (store *StateStore) stageMedia(media []Media, clientMessageID string) ([]Me
 			staged = append(staged, Media{URL: parsed.String()})
 			continue
 		}
-		data, err := readGeneratedImage(value)
-		if err != nil {
-			return nil, err
-		}
-		if len(data) > maxOutboundMediaBytes {
-			return nil, fmt.Errorf("generated image %d exceeds the %d-byte limit", index+1, maxOutboundMediaBytes)
+		data, extension := value.document, filepath.Ext(value.Name)
+		if value.Kind == "file" {
+			if len(data) == 0 {
+				return nil, errors.New("missing document snapshot")
+			}
+		} else {
+			data, err = readGeneratedImage(value)
+			if err != nil {
+				return nil, err
+			}
+			if len(data) > maxOutboundMediaBytes {
+				return nil, fmt.Errorf("generated image %d exceeds the %d-byte limit", index+1, maxOutboundMediaBytes)
+			}
+			extension, err = imageExtension(data)
+			if err != nil {
+				return nil, err
+			}
 		}
 		total += len(data)
 		if total > maxTotalOutboundMedia {
-			return nil, fmt.Errorf("generated images exceed the %d-byte total limit", maxTotalOutboundMedia)
-		}
-		extension, err := imageExtension(data)
-		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("attachments exceed the %d-byte total limit", maxTotalOutboundMedia)
 		}
 		target := filepath.Join(root, fmt.Sprintf("%s-%d%s", prefix, index+1, extension))
 		temporary := filepath.Join(root, fmt.Sprintf(".%s-%d.%d.%d.tmp", prefix, index+1, os.Getpid(), time.Now().UnixNano()))
@@ -260,8 +283,9 @@ func (store *StateStore) stageMedia(media []Media, clientMessageID string) ([]Me
 			_ = os.Remove(temporary)
 			return nil, err
 		}
-		staged = append(staged, Media{Path: target})
+		staged = append(staged, Media{Kind: value.Kind, Name: value.Name, Path: target})
 	}
+	committed = true
 	return staged, nil
 }
 

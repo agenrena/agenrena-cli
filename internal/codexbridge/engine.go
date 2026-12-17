@@ -29,7 +29,7 @@ var (
 		Name: "claude", Display: "Claude", AgentType: "claude-code", ClientName: "agenrena-claude-bridge",
 		EnvPrefix: "AGENRENA_CLAUDE_BRIDGE", DirName: "agenrena-claude-bridge",
 		// Read cannot open zip-based Office files and Bash is not allowed.
-		UnreadableFiles: []string{".docx", ".xlsx"},
+		UnreadableFiles: []string{".docx", ".xlsx", ".pptx"},
 	}
 	// Selected once at process start, before any bridge goroutine runs.
 	activeEngine = codexEngine

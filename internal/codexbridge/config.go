@@ -15,7 +15,7 @@ import (
 const (
 	agentBridgeProtocolVersion = 1
 	configSchemaVersion        = 2
-	threadToolsSchemaVersion   = 6
+	threadToolsSchemaVersion   = 7
 	maxCompletedIDs            = 5000
 	maxOutboundMediaCount      = 9
 	maxOutboundMediaBytes      = 5 * 1024 * 1024

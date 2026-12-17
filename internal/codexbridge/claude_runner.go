@@ -61,7 +61,7 @@ func (runner claudeRunner) RunTurn(ctx context.Context, message InboundMessage, 
 		return turnResult{}, err
 	}
 
-	tools := newTurnTools(handoff, runner.attachmentResolver(message), options...)
+	tools := newTurnTools(handoff, runner.attachmentResolver(message), withFileResolver(options, runner.settings.Workspace, message))
 	toolServer, err := startClaudeToolServer(ctx, func(ctx context.Context, name, callID string, args map[string]any) (string, bool, error) {
 		text, success, handled, err := tools.call(ctx, name, callID, args)
 		if !handled {
@@ -167,11 +167,11 @@ func (runner claudeRunner) RunTurn(ctx context.Context, message InboundMessage, 
 		log.Printf("Claude turn for message %s denied %d tool call(s) outside the allowed tools", message.ID, denied)
 	}
 	answer := strings.TrimSpace(result.Result)
-	if answer == "" && len(tools.images) == 0 && !tools.handedOff && tools.lastToolMessageID == "" {
-		return turnResult{}, errors.New("Claude completed without a final message or attached image")
+	if answer == "" && len(tools.attachments) == 0 && !tools.handedOff && tools.lastToolMessageID == "" {
+		return turnResult{}, errors.New("Claude completed without a final message or attachment")
 	}
 	turn := turnResult{
-		ThreadID: threadID, TurnID: result.UUID, Text: answer, Media: tools.images,
+		ThreadID: threadID, TurnID: result.UUID, Text: answer, Media: tools.attachments,
 		HandedOff: tools.handedOff, LastToolMessageID: tools.lastToolMessageID,
 	}
 	if guidance != nil && threadID != "" {
@@ -196,7 +196,7 @@ func (runner claudeRunner) claudeArgs(threadID, toolsConfig string) []string {
 	// Claude Code records the system prompt on a session's first request, as
 	// Codex applies developer instructions only when a thread is created.
 	args = append(args, "--append-system-prompt", strings.Join([]string{
-		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, publicEventInstructions,
+		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, publicEventInstructions, fileLocationInstructions,
 	}, "\n"))
 	if runner.settings.Model != "" {
 		args = append(args, "--model", runner.settings.Model)

@@ -72,7 +72,7 @@ Each plugin starts one child process and communicates with it using JSON-RPC
 notifications come from stdout, and logs stay on stderr. The bridge loads the
 credential created by `agenrena auth login`, connects and reconnects the
 Agenrena WebSocket, normalizes text/image/sticker/showcase events, materializes inbound
-images as local files, sends text or images back through the REST API, and
+images and documents as local files, sends replies through the REST API, and
 publishes transient Agent turn progress over the same authenticated WebSocket.
 Voice, video, file, location, gift, and share messages reach the agent as
 English descriptions instead of bare file names: a voice message carries the
@@ -84,6 +84,23 @@ Display-only showcases send a required text introduction and ordered items in
 one message through `messages/send`; Codex can use the `send_showcase` tool.
 Final durable replies still use REST. The bridge also hands a conversation back
 to its human owner when the agent should stop answering.
+
+Codex and Claude can use two additional tools when the incoming conversation
+advertises the corresponding type in `supported_reply_types`.
+
+- `attach_file` queues a snapshot of a local document for the final reply.
+  A reply can include up to nine attachments across images and files. Text
+  arrives first, then the image group, then each document in its own message.
+  Files can come from the configured workspace or the current inbound message.
+  Use a dedicated workspace containing only files the agent may share.
+  Supported formats are PDF, DOCX, XLSX, PPTX, CSV, TXT, MD and JSON, up to
+  10 MB per file. The bridge excludes hidden workspace paths and ZIP archives.
+- `send_location` immediately sends one fixed map pin. Provide verified
+  latitude and longitude from the user or a reliable lookup. A street address
+  alone is insufficient. The bridge does not geocode addresses or track users.
+
+LINE, Web Chat and Discovery inquiries do not support these tools. The model
+can still answer in text if the required channel capability is missing.
 
 The versioned plugin contract, lifecycle, route format, limits, errors, and
 examples are documented in
@@ -113,7 +130,7 @@ because bare mode does not read Claude subscription sign-ins.
 Turns run in `dontAsk` permission mode: file reads, `agenrena` shell commands,
 web search, and the bridge tools are allowed; Edit, Write, and NotebookEdit are
 removed, and anything else that would ask for approval is denied. The bridge
-tools (`handoff_to_human`, `attach_image`, `send_input_request`,
+tools (`handoff_to_human`, `attach_image`, `attach_file`, `send_location`, `send_input_request`,
 `send_showcase`, and `list_public_events`) reach Claude Code through the
 `agenrena` MCP server. Claude Code
 starts `agenrena claude bridge tools`, which forwards each call to the daemon

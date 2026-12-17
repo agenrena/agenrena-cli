@@ -42,13 +42,15 @@ type ServerInfo struct {
 }
 
 type ServerCapabilities struct {
-	InboundMedia  bool     `json:"inboundMedia"`
-	OutboundMedia bool     `json:"outboundMedia"`
-	MessageTypes  []string `json:"messageTypes"`
-	Handoff       bool     `json:"handoff"`
-	Calls         bool     `json:"calls"`
-	PublicEvents  bool     `json:"publicEvents"`
-	TurnUpdates   bool     `json:"turnUpdates"`
+	OutboundFiles     bool     `json:"outboundFiles"`
+	OutboundLocations bool     `json:"outboundLocations"`
+	InboundMedia      bool     `json:"inboundMedia"`
+	OutboundMedia     bool     `json:"outboundMedia"`
+	MessageTypes      []string `json:"messageTypes"`
+	Handoff           bool     `json:"handoff"`
+	Calls             bool     `json:"calls"`
+	PublicEvents      bool     `json:"publicEvents"`
+	TurnUpdates       bool     `json:"turnUpdates"`
 }
 
 type InitializeResult struct {
@@ -65,6 +67,7 @@ type Sender struct {
 }
 
 type MaterializedMedia struct {
+	Name      string `json:"name,omitempty"`
 	ID        string `json:"id,omitempty"`
 	Kind      string `json:"kind"`
 	Path      string `json:"path"`
@@ -177,11 +180,14 @@ type Status struct {
 }
 
 type SendMedia struct {
+	Kind string `json:"kind,omitempty"`
+	Name string `json:"name,omitempty"`
 	Path string `json:"path,omitempty"`
 	URL  string `json:"url,omitempty"`
 }
 
 type SendParams struct {
+	Location        map[string]any `json:"location,omitempty"`
 	Showcase        map[string]any `json:"showcase,omitempty"`
 	InputRequest    map[string]any `json:"inputRequest,omitempty"`
 	Route           string         `json:"route"`

@@ -177,6 +177,7 @@ var optOutNotifications = []string{
 }
 
 func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, threadID string, handoff func(context.Context, string) error, progress func(turnProgress), options ...turnToolOptions) (turnResult, error) {
+	turnOptions := withFileResolver(options, runner.settings.Workspace, message)
 	args := []string{"app-server", "-c", fmt.Sprintf("approval_policy=%q", runner.settings.ApprovalPolicy), "-c", fmt.Sprintf("sandbox_mode=%q", runner.settings.SandboxMode)}
 	if runner.settings.Model != "" {
 		args = append(args, "-c", fmt.Sprintf("model=%q", runner.settings.Model))
@@ -201,7 +202,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 	}
 	threadParams := map[string]any{
 		"cwd": runner.settings.Workspace, "approvalPolicy": runner.settings.ApprovalPolicy,
-		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + publicEventInstructions,
+		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + publicEventInstructions + "\n" + fileLocationInstructions,
 	}
 	if runner.settings.Model != "" {
 		threadParams["model"] = runner.settings.Model
@@ -271,7 +272,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 	if progress != nil {
 		progress(turnProgress{Status: "thinking", Stage: "reasoning"})
 	}
-	result, err := collectTurn(ctx, client, turnResponse.Turn.ID, runner.settings.TurnTimeout, handoff, runner.attachmentResolver(message), progress, options...)
+	result, err := collectTurn(ctx, client, turnResponse.Turn.ID, runner.settings.TurnTimeout, handoff, runner.attachmentResolver(message), progress, turnOptions)
 	result.ThreadID = threadResponse.Thread.ID
 	result.TurnID = turnResponse.Turn.ID
 	if err == nil && guidance != nil {
@@ -334,10 +335,10 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 				if answer == "" && tools.lastToolMessageID == "" {
 					answer = strings.TrimSpace(fallback)
 				}
-				if answer == "" && len(tools.images) == 0 && !tools.handedOff && tools.lastToolMessageID == "" {
-					return turnResult{}, errors.New("Codex completed without a final message or generated image")
+				if answer == "" && len(tools.attachments) == 0 && !tools.handedOff && tools.lastToolMessageID == "" {
+					return turnResult{}, errors.New("Codex completed without a final message or attachment")
 				}
-				return turnResult{Text: answer, Media: tools.images, HandedOff: tools.handedOff, LastToolMessageID: tools.lastToolMessageID}, nil
+				return turnResult{Text: answer, Media: tools.attachments, HandedOff: tools.handedOff, LastToolMessageID: tools.lastToolMessageID}, nil
 			}
 			if stringValue(params["turnId"]) != turnID {
 				continue
@@ -390,12 +391,12 @@ func collectTurn(parent context.Context, client *jsonLineProcess, turnID string,
 				case "imageGeneration":
 					media := Media{Path: stringValue(item["savedPath"]), Data: stringValue(item["result"])}
 					if media.Path != "" || media.Data != "" {
-						tools.addImage(media)
+						tools.addAttachment(media)
 					}
 				}
 			case "rawResponseItem/completed":
 				for _, media := range toolOutputImages(item) {
-					tools.addImage(media)
+					tools.addAttachment(media)
 				}
 			case "error":
 				if retrying, _ := params["willRetry"].(bool); retrying {

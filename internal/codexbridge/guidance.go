@@ -207,6 +207,6 @@ func Guidance() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := "# Agenrena bridge guidance\n\n" + transportPolicyInstructions() + "\n\n" + inputRequestInstructions + "\n\n" + showcaseInstructions + "\n\n" + publicEventInstructions + "\n\n## Tool reference\n\nThese describe bridge tools; use only tools actually available in the current session.\n\n```json\n" + string(tools) + "\n```\n"
+	text := "# Agenrena bridge guidance\n\n" + transportPolicyInstructions() + "\n\n" + inputRequestInstructions + "\n\n" + showcaseInstructions + "\n\n" + publicEventInstructions + "\n" + fileLocationInstructions + "\n\n## Tool reference\n\nThese describe bridge tools; use only tools actually available in the current session.\n\n```json\n" + string(tools) + "\n```\n"
 	return text, nil
 }

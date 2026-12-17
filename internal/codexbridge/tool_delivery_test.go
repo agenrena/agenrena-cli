@@ -51,7 +51,7 @@ func deliveryTestBridge(t *testing.T, send func(agentbridge.SendParams) (agentbr
 
 func deliveryTestMessage(t *testing.T) InboundMessage {
 	message := publicFormMessage(t)
-	message.Capabilities["supported_reply_types"] = []any{"input_request", "showcase"}
+	message.Capabilities["supported_reply_types"] = []any{"input_request", "showcase", "location"}
 	return message
 }
 
@@ -59,11 +59,14 @@ func deliveryTestTool(options turnToolOptions, name string) (toolSender, map[str
 	if name == inputRequestToolName {
 		return options.sendInputRequest, runtimeInputRequest()
 	}
+	if name == locationToolName {
+		return options.sendLocation, map[string]any{"latitude": 25.03, "longitude": 121.56}
+	}
 	return options.sendShowcase, runtimeShowcase()
 }
 
 func TestToolDeliveryRecoveryDoesNotRerunModel(t *testing.T) {
-	for _, name := range []string{inputRequestToolName, showcaseToolName} {
+	for _, name := range []string{inputRequestToolName, showcaseToolName, locationToolName} {
 		for _, failure := range []string{"before-send", "lost-response", "result-write", "model-failed"} {
 			t.Run(name+"/"+failure, func(t *testing.T) {
 				ctx := context.Background()
@@ -104,6 +107,8 @@ func TestToolDeliveryRecoveryDoesNotRerunModel(t *testing.T) {
 					build := inputRequestParams
 					if name == showcaseToolName {
 						build = showcaseParams
+					} else if name == locationToolName {
+						build = locationParams
 					}
 					params, err := build(message, "old-call", args)
 					if err != nil {
@@ -152,7 +157,7 @@ func TestToolDeliveryRecoveryDoesNotRerunModel(t *testing.T) {
 }
 
 func TestToolDeliveryFailsClosedAndRetainsOriginalPayload(t *testing.T) {
-	for _, name := range []string{inputRequestToolName, showcaseToolName} {
+	for _, name := range []string{inputRequestToolName, showcaseToolName, locationToolName} {
 		t.Run(name, func(t *testing.T) {
 			message := deliveryTestMessage(t)
 			path := filepath.Join(t.TempDir(), "state.json")
@@ -176,6 +181,8 @@ func TestToolDeliveryFailsClosedAndRetainsOriginalPayload(t *testing.T) {
 			original := string(store.toolDeliveries(message.ID)[0].Params)
 			if name == inputRequestToolName {
 				args["question"] = "Changed"
+			} else if name == locationToolName {
+				args["latitude"] = 10.5
 			} else {
 				args["showcase"].(map[string]any)["items"].([]any)[0].(map[string]any)["title"] = "Changed"
 			}
