@@ -125,7 +125,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena plans items update --plan-id <uuid> --item-id <uuid> --expected-revision <revision> --json <json>")
 	fmt.Fprintln(out, "  agenrena plans items delete --plan-id <uuid> --item-id <uuid> --expected-revision <revision>")
 	fmt.Fprintln(out, "  agenrena plans items reorder --plan-id <uuid> --expected-revision <revision> --json <json>")
-	fmt.Fprintln(out, "  agenrena content get --url <share-url>")
+	fmt.Fprintln(out, "  agenrena content get --url <share-url>  (alias: agenrena get_content)")
 	fmt.Fprintln(out, "  agenrena content get --type <post|public_event|public_identity|communication_profile> --id <uuid>")
 	fmt.Fprintln(out, "  agenrena spaces list")
 	fmt.Fprintln(out, "  agenrena spaces get --space-id <uuid>")

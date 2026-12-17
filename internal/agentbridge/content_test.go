@@ -3,6 +3,7 @@ package agentbridge
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
 	"strings"
@@ -49,6 +50,19 @@ func TestGetContent(t *testing.T) {
 		}
 		if calls != i+1 {
 			t.Fatalf("calls=%d", calls)
+		}
+	}
+}
+
+func TestGetContentRejectsInvalidSuccess(t *testing.T) {
+	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":[]}`, `{"kind":"unknown","content":{}}`} {
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		svc := &Service{initialized: true, api: &APIClient{BaseURL: "https://api.example", HTTPClient: client}}
+		_, err := svc.GetContent(context.Background(), map[string]any{"url": "https://app.example/s/p/abc/"})
+		if rpc, ok := err.(*RPCError); !ok || rpc.Code != "API_RESPONSE_INVALID" {
+			t.Errorf("response %q: %v", body, err)
 		}
 	}
 }

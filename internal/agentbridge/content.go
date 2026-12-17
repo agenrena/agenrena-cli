@@ -67,6 +67,15 @@ func ValidateContentQuery(args map[string]any) error {
 	return nil
 }
 
+// ValidateContentResult checks the shared CLI and bridge response envelope.
+func ValidateContentResult(result map[string]any) error {
+	kind, _ := result["kind"].(string)
+	if _, ok := result["content"].(map[string]any); !ok || !slices.Contains(ContentKinds(), kind) {
+		return errors.New("invalid content response")
+	}
+	return nil
+}
+
 func (service *Service) GetContent(ctx context.Context, args map[string]any) (map[string]any, error) {
 	service.mu.Lock()
 	api := service.api
@@ -82,6 +91,8 @@ func (service *Service) GetContent(ctx context.Context, args map[string]any) (ma
 	if err != nil {
 		if cause, ok := err.(*APIError); ok {
 			switch cause.Code {
+			case "API_RESPONSE_INVALID":
+				return nil, bridgeError(cause.Code, "invalid content response", false)
 			case "AGENT_PERMISSION_DENIED":
 				return nil, bridgeError(cause.Code, "Content lookup requires content.read.", false)
 			case "CONTENT_NOT_FOUND":
@@ -92,8 +103,8 @@ func (service *Service) GetContent(ctx context.Context, args map[string]any) (ma
 		}
 		return nil, apiRPCError(err, true)
 	}
-	if _, ok := result["content"].(map[string]any); !ok || !slices.Contains(ContentKinds(), valueString(result["kind"])) {
-		return nil, bridgeError("API_RESPONSE_INVALID", "Invalid content response", false)
+	if err := ValidateContentResult(result); err != nil {
+		return nil, bridgeError("API_RESPONSE_INVALID", err.Error(), false)
 	}
 	return result, nil
 }

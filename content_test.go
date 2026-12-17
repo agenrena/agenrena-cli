@@ -51,4 +51,13 @@ func TestContentCommands(t *testing.T) {
 			t.Fatalf("calls=%d err=%v", calls, err)
 		}
 	}
+	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":[]}`, `{"kind":"unknown","content":{}}`} {
+		http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		err := run(context.Background(), []string{"content", "get", "--url", share})
+		if err == nil || buildErrorEnvelope(err).Error.Code != "API_RESPONSE_INVALID" {
+			t.Errorf("response %q: %v", body, err)
+		}
+	}
 }

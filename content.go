@@ -38,5 +38,8 @@ func contentGet(ctx context.Context, args []string) error {
 	if err := client.post(ctx, agentbridge.ContentPath, query, &result); err != nil {
 		return err
 	}
+	if err := agentbridge.ValidateContentResult(result); err != nil {
+		return apiError("API_RESPONSE_INVALID", err.Error(), false)
+	}
 	return writeOK(result)
 }
