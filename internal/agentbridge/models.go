@@ -50,6 +50,7 @@ type ServerCapabilities struct {
 	Handoff           bool     `json:"handoff"`
 	Calls             bool     `json:"calls"`
 	ContentGet        bool     `json:"contentGet"`
+	AssistantEffects  bool     `json:"assistantEffects"`
 	PublicEvents      bool     `json:"publicEvents"`
 	TurnUpdates       bool     `json:"turnUpdates"`
 }

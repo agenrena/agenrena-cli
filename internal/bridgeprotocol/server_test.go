@@ -296,3 +296,25 @@ func TestContentRPC(t *testing.T) {
 		t.Fatalf("unexpected content RPC responses: %v", lines)
 	}
 }
+
+func (backend *fakeBackend) ExecuteEffect(_ context.Context, p agentbridge.EffectParams) (map[string]any, error) {
+	return map[string]any{"success": p.Route == "route" && p.Action == "play_effect" && p.Arguments["effect"] == "snow"}, nil
+}
+
+func TestEffectsRPC(t *testing.T) {
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":0,"method":"conversations/effects"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"test","version":"1"},"agent":{"type":"test"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"conversations/effects","params":{"route":"route","action":"play_effect","arguments":{"effect":"snow"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"conversations/effects","params":[]}`,
+		`{"jsonrpc":"2.0","id":4,"method":"shutdown"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := NewServer(strings.NewReader(input), &out, newFakeBackend()).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lines := decodeOutputLines(t, out.String())
+	if len(lines) != 6 || lines[0]["error"] == nil || lines[4]["error"] == nil || lines[3]["result"].(map[string]any)["success"] != true {
+		t.Fatalf("unexpected effect RPC responses: %v", lines)
+	}
+}

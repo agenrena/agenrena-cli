@@ -203,7 +203,7 @@ func (store *StateStore) rememberGuidance(threadID string, hashes map[string]str
 
 // Guidance returns the same bridge instructions and tool descriptions used by the runner.
 func Guidance() (string, error) {
-	tools, err := json.MarshalIndent(chatToolDefinitions(), "", "  ")
+	tools, err := json.MarshalIndent(chatToolDefinitions(false), "", "  ")
 	if err != nil {
 		return "", err
 	}

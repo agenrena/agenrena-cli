@@ -175,7 +175,7 @@ func (service *Service) Initialize(ctx context.Context, params InitializeParams,
 		Capabilities: ServerCapabilities{
 			InboundMedia: true, OutboundMedia: true, OutboundFiles: true, OutboundLocations: true,
 			MessageTypes: append(append([]string{}, InboundMessageTypes...), "batch"),
-			Handoff:      true, Calls: true, TurnUpdates: true, PublicEvents: true, ContentGet: true,
+			Handoff:      true, Calls: true, TurnUpdates: true, PublicEvents: true, ContentGet: true, AssistantEffects: true,
 		},
 		Warnings: warnings,
 	}, nil
@@ -260,7 +260,7 @@ func emptyAsNil(value string) any {
 }
 
 type replyTypes struct {
-	file, location bool
+	file, location, effects bool
 }
 
 // SupportsReply uses the backend's channel metadata, never the message text.
@@ -304,6 +304,7 @@ func (service *Service) rememberReplyTypes(message *IncomingMessage) {
 	service.replyTypes[message.Route] = replyTypes{
 		file:     SupportsReply(message.Capabilities, "file"),
 		location: SupportsReply(message.Capabilities, "location"),
+		effects:  message.DelegationID == "" && SupportsEffects(message.Route, message.Capabilities),
 	}
 }
 

@@ -16,6 +16,7 @@ type toolSender func(context.Context, string, map[string]any) (agentbridge.SendR
 type toolParams func(InboundMessage, string, map[string]any) (agentbridge.SendParams, error)
 
 type turnToolOptions struct {
+	executeEffect    func(context.Context, string, map[string]any) (map[string]any, error)
 	attachFile       func(string) (Media, error)
 	sendLocation     toolSender
 	getContent       func(context.Context, map[string]any) (map[string]any, error)
@@ -82,7 +83,7 @@ func (store *StateStore) saveToolDelivery(id string, delivery toolDelivery) erro
 
 func (service *bridgeService) turnTools(message InboundMessage) turnToolOptions {
 	threadID := ""
-	return turnToolOptions{
+	options := turnToolOptions{
 		listPublicEvents: service.bridge.ListPublicEvents,
 		getContent:       service.bridge.GetContent,
 		setThreadID:      func(id string) { threadID = id },
@@ -90,6 +91,12 @@ func (service *bridgeService) turnTools(message InboundMessage) turnToolOptions 
 		sendLocation:     service.toolSender(message, locationToolName, locationParams, &threadID),
 		sendShowcase:     service.toolSender(message, showcaseToolName, showcaseParams, &threadID),
 	}
+	if message.effectsEnabled() {
+		options.executeEffect = func(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+			return service.bridge.executeEffect(ctx, message.Route, name, args)
+		}
+	}
+	return options
 }
 
 func (service *bridgeService) toolSender(message InboundMessage, name string, build toolParams, threadID *string) toolSender {

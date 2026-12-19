@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.27.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true,"contentGet":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.27.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true,"contentGet":true,"assistantEffects":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
@@ -312,6 +312,34 @@ part of a title. The result includes `events` and `next_offset`. Pass this
 offset as `offset` with unchanged filters to continue unless it is null.
 The method sends no message and returns no attendee data. Codex and Claude
 expose it as `list_public_events`. See [business public events](../README.md#business-public-events).
+
+### `conversations/effects`
+
+Requires `capabilities.assistantEffects` at initialization and
+`capabilities.assistant_effects: true` on the current inbound message or batch
+envelope. Bind the route to that message. The API checks the assistant session
+and workspace owner on every request.
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"conversations/effects","params":{"route":"<inbound route>","action":"play_effect","arguments":{"effect":"snow","duration":30}}}
+```
+
+For scheduling, pass a future `scheduled_at` with a UTC offset or Z. Use the
+timezone specified by the user or `metadata.assistant_timezone` from the latest
+message. Skip scheduling if the time is unclear. To stop playback, send
+`stop_effect` with empty arguments. Only pass `include_scheduled: true` if the
+user asks to cancel all future effects in this workspace. A successful result
+confirms acceptance. Display depends on the client.
+
+If the response is lost, the API returns HTTP 408 or 5xx, or a successful
+HTTP response lacks confirmation, the bridge returns `DELIVERY_UNKNOWN`
+with `recoverable: false`. Do not retry that operation. HTTP 429 remains
+retryable after the indicated delay.
+
+Within one turn, Codex and Claude reuse the outcome of a confirmed or
+uncertain effect call when its tool call ID and arguments are replayed.
+This protection does not extend to new turns, process restarts, or direct
+stdio requests.
 
 ### `conversations/handoff`
 

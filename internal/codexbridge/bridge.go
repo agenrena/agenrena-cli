@@ -74,8 +74,9 @@ type acceptCallResult struct {
 }
 
 type agentBridgeClient struct {
-	process      *jsonLineProcess
-	callsEnabled bool
+	process          *jsonLineProcess
+	callsEnabled     bool
+	assistantEffects bool
 }
 
 func startAgentBridge(settings Settings) (*agentBridgeClient, error) {
@@ -101,7 +102,12 @@ func (client *agentBridgeClient) Initialize(ctx context.Context) error {
 			InboundMedia: true, OutboundMedia: true, Calls: client.callsEnabled, TurnUpdates: true,
 		},
 	}
-	return client.process.Request(ctx, "initialize", params, 30*time.Second, nil)
+	var result agentbridge.InitializeResult
+	if err := client.process.Request(ctx, "initialize", params, 30*time.Second, &result); err != nil {
+		return err
+	}
+	client.assistantEffects = result.Capabilities.AssistantEffects
+	return nil
 }
 
 func (client *agentBridgeClient) AcceptCall(ctx context.Context, callID string) (acceptCallResult, error) {
@@ -200,9 +206,10 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 	if err := client.Request(ctx, "initialize", initialize, 30*time.Second, nil); err != nil {
 		return turnResult{}, err
 	}
+	effects := message.effectsEnabled()
 	threadParams := map[string]any{
 		"cwd": runner.settings.Workspace, "approvalPolicy": runner.settings.ApprovalPolicy,
-		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + contentInstructions + "\n" + publicEventInstructions + "\n" + fileLocationInstructions,
+		"developerInstructions": transportPolicyInstructions() + "\n" + inputRequestInstructions + "\n" + showcaseInstructions + "\n" + contentInstructions + "\n" + publicEventInstructions + "\n" + fileLocationInstructions + effectInstructions(effects),
 	}
 	if runner.settings.Model != "" {
 		threadParams["model"] = runner.settings.Model
@@ -212,7 +219,7 @@ func (runner codexRunner) RunTurn(ctx context.Context, message InboundMessage, t
 		method = "thread/resume"
 		threadParams["threadId"] = threadID
 	} else {
-		threadParams["dynamicTools"] = chatToolDefinitions()
+		threadParams["dynamicTools"] = chatToolDefinitions(effects)
 	}
 	var threadResponse struct {
 		Thread struct {
@@ -623,6 +630,9 @@ func transportMetadataContext(message InboundMessage) map[string]any {
 		"conversation_id":    nullIfEmpty(conversationID),
 		"inbound_message_id": message.ID,
 	}
+	if message.effectsEnabled() {
+		addDeviceTime(metadataFields, message)
+	}
 	if message.MessageType == "batch" {
 		addBatchTransportMetadata(metadataFields, message)
 	}
@@ -859,6 +869,9 @@ func (service *bridgeService) Run(ctx context.Context) error {
 			case "messages/received":
 				var message InboundMessage
 				if json.Unmarshal(notification.Params, &message) == nil {
+					if !service.bridge.assistantEffects {
+						delete(message.Capabilities, "assistant_effects")
+					}
 					service.accept(ctx, message)
 				}
 			case "bridge/status":
@@ -950,6 +963,7 @@ func (service *bridgeService) handle(ctx context.Context, message InboundMessage
 	emitter := newTurnProgressEmitter(service.bridge, message.Route, message.ID)
 	if !pending {
 		emitter.Emit(ctx, turnProgress{Status: "started"}, "")
+		service.store.prepareThread(message)
 		result, handled, err := service.runRuntimeCommand(message)
 		if !handled {
 			result, err = service.runner.RunTurn(ctx, message, service.store.ThreadID(message.Route), func(callCtx context.Context, reason string) error {

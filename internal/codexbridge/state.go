@@ -37,6 +37,7 @@ type Reply struct {
 }
 
 type stateData struct {
+	EffectSessions      map[string]bool              `json:"effectSessions,omitempty"`
 	ToolDeliveries      map[string][]toolDelivery    `json:"toolDeliveries,omitempty"`
 	Version             int                          `json:"version"`
 	ThreadToolsVersion  int                          `json:"threadToolsVersion"`
@@ -104,6 +105,26 @@ func (store *StateStore) ThreadID(route string) string {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return store.data.Sessions[route]
+}
+
+// Both runtimes bind their tool set and instructions when a thread starts.
+// Only discard the current route's thread when its tool set changes.
+func (store *StateStore) prepareThread(message InboundMessage) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	route, enabled := message.Route, message.effectsEnabled()
+	if store.data.EffectSessions[route] == enabled {
+		return
+	}
+	delete(store.data.Sessions, route)
+	if enabled {
+		if store.data.EffectSessions == nil {
+			store.data.EffectSessions = make(map[string]bool)
+		}
+		store.data.EffectSessions[route] = true
+	} else {
+		delete(store.data.EffectSessions, route)
+	}
 }
 
 func (store *StateStore) ClearThread(route string) error {

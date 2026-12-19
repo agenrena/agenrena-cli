@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ import (
 const (
 	claudeToolsServerName = "agenrena"
 	claudeToolsAddrEnv    = "AGENRENA_CLAUDE_TOOLS_ADDR"
+	claudeEffectsEnv      = "AGENRENA_CLAUDE_ASSISTANT_EFFECTS"
 	claudeToolsTokenEnv   = "AGENRENA_CLAUDE_TOOLS_TOKEN"
 	claudeToolCallTimeout = 2 * time.Minute
 	maxClaudeToolLine     = 8 * 1024 * 1024
@@ -149,18 +151,18 @@ func readLimitedLine(reader *bufio.Reader, limit int) ([]byte, error) {
 }
 
 // claudeToolsMCPConfig is the --mcp-config document that starts the tools server.
-func claudeToolsMCPConfig(agenrenaBin, addr, token string) map[string]any {
+func claudeToolsMCPConfig(agenrenaBin, addr, token string, effects bool) map[string]any {
 	return map[string]any{"mcpServers": map[string]any{
 		claudeToolsServerName: map[string]any{
 			"type": "stdio", "command": agenrenaBin, "args": []string{"claude", "bridge", "tools"},
-			"env": map[string]string{claudeToolsAddrEnv: addr, claudeToolsTokenEnv: token},
+			"env": map[string]string{claudeToolsAddrEnv: addr, claudeToolsTokenEnv: token, claudeEffectsEnv: strconv.FormatBool(effects)},
 		},
 	}}
 }
 
 func claudeMCPTools() []mcpTool {
 	tools := []mcpTool{}
-	for _, definition := range chatToolDefinitions() {
+	for _, definition := range chatToolDefinitions(os.Getenv(claudeEffectsEnv) == "true") {
 		tools = append(tools, mcpTool{
 			Name: stringValue(definition["name"]), Description: stringValue(definition["description"]),
 			InputSchema: mapValue(definition["inputSchema"]),

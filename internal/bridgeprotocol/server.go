@@ -21,6 +21,7 @@ type Backend interface {
 	UpdateTurn(context.Context, agentbridge.TurnUpdateParams) (agentbridge.TurnUpdateResult, error)
 	Handoff(context.Context, agentbridge.HandoffParams) (agentbridge.HandoffResult, error)
 	GetContent(context.Context, map[string]any) (map[string]any, error)
+	ExecuteEffect(context.Context, agentbridge.EffectParams) (map[string]any, error)
 	ListPublicEvents(context.Context, map[string]any) (map[string]any, error)
 	AcceptCall(context.Context, agentbridge.AcceptCallParams) (agentbridge.AcceptCallResult, error)
 	LeaveCall(context.Context, agentbridge.LeaveCallParams) (agentbridge.LeaveCallResult, error)
@@ -146,6 +147,24 @@ func (server *Server) Run(ctx context.Context) error {
 					continue
 				}
 				result, err := server.backend.UpdateTurn(ctx, params)
+				if err != nil {
+					server.writeBackendError(request.ID, err)
+					continue
+				}
+				if err := server.writer.write(resultResponse(request.ID, result)); err != nil {
+					return err
+				}
+			case "conversations/effects":
+				if !initialized {
+					server.writeNotInitialized(request.ID, "conversations/effects")
+					continue
+				}
+				var params agentbridge.EffectParams
+				if err := decodeParams(request.Params, &params); err != nil {
+					server.writeInvalidParams(request.ID, err)
+					continue
+				}
+				result, err := server.backend.ExecuteEffect(ctx, params)
 				if err != nil {
 					server.writeBackendError(request.ID, err)
 					continue

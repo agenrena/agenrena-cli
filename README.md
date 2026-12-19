@@ -102,6 +102,14 @@ advertises the corresponding type in `supported_reply_types`.
 LINE, Web Chat and Discovery inquiries do not support these tools. The model
 can still answer in text if the required channel capability is missing.
 
+In personal and business assistant workspaces, Codex and Claude expose
+`play_effect` and `stop_effect` only when the current inbound message carries
+`capabilities.assistant_effects: true`. Both bridges instruct the assistant
+to use effects spontaneously, without offering or explaining them. The
+assistant should avoid playing, switching, or scheduling effects on request
+and stop immediately when asked. A change in this flag starts a new model
+session for that conversation so the tools and instructions match.
+
 The versioned plugin contract, lifecycle, route format, limits, errors, and
 examples are documented in
 [`docs/agent-bridge-stdio.md`](docs/agent-bridge-stdio.md).
@@ -131,8 +139,8 @@ Turns run in `dontAsk` permission mode: file reads, `agenrena` shell commands,
 web search, and the bridge tools are allowed; Edit, Write, and NotebookEdit are
 removed, and anything else that would ask for approval is denied. The bridge
 tools (`handoff_to_human`, `attach_image`, `attach_file`, `send_location`, `send_input_request`,
-`send_showcase`, `get_content`, and `list_public_events`) reach Claude Code through the
-`agenrena` MCP server. Claude Code
+`send_showcase`, `get_content`, `list_public_events`, and the two assistant-only effect tools)
+reach Claude Code through the `agenrena` MCP server. Claude Code
 starts `agenrena claude bridge tools`, which forwards each call to the daemon
 over a loopback socket bound to the current turn by a random token. Transport
 metadata is sent as the first block of each turn, and the bridge rewrites the

@@ -9,8 +9,12 @@ import (
 	"github.com/agenrena/agenrena-cli/internal/agentbridge"
 )
 
-func chatToolDefinitions() []map[string]any {
-	return []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool(), publicEventsTool(), attachFileTool(), locationTool(), contentTool()}
+func chatToolDefinitions(effects bool) []map[string]any {
+	tools := []map[string]any{handoffTool(), attachImageTool(), inputRequestTool(), showcaseTool(), publicEventsTool(), attachFileTool(), locationTool(), contentTool()}
+	if effects {
+		tools = append(tools, playEffectTool(), stopEffectTool())
+	}
+	return tools
 }
 
 // turnTools applies the Agenrena tool contract for one model turn. Runners
@@ -28,6 +32,7 @@ type turnTools struct {
 	handoffErr        error
 	lastToolMessageID string
 	sentMessages      map[string]bool
+	effectCalls       map[string]effectCall
 }
 
 func newTurnTools(handoff func(context.Context, string) error, attach func(string) (Media, error), options ...turnToolOptions) *turnTools {
@@ -56,6 +61,12 @@ func (tools *turnTools) addAttachment(media Media) bool {
 // contract. A non-nil err means the turn must end after the result is returned.
 func (tools *turnTools) call(ctx context.Context, name, callID string, args map[string]any) (text string, success, handled bool, err error) {
 	switch name {
+	case playEffectToolName, stopEffectToolName:
+		if tools.options.executeEffect == nil || tools.handedOff {
+			return name + " is unavailable for this turn", false, true, nil
+		}
+		text, success = tools.callEffect(ctx, name, callID, args)
+		return text, success, true, nil
 	case publicEventsToolName, contentToolName:
 		lookup := tools.options.listPublicEvents
 		if name == contentToolName {

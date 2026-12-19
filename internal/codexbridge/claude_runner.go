@@ -73,13 +73,14 @@ func (runner claudeRunner) RunTurn(ctx context.Context, message InboundMessage, 
 		return turnResult{}, err
 	}
 	defer toolServer.Close()
-	configFile, err := writeClaudeToolsConfig(claudeToolsMCPConfig(runner.settings.AgenrenaBin, toolServer.Addr(), toolServer.token))
+	effects := message.effectsEnabled()
+	configFile, err := writeClaudeToolsConfig(claudeToolsMCPConfig(runner.settings.AgenrenaBin, toolServer.Addr(), toolServer.token, effects))
 	if err != nil {
 		return turnResult{}, err
 	}
 	defer os.Remove(configFile)
 
-	command, args := runner.settings.ClaudeBin, runner.claudeArgs(threadID, configFile)
+	command, args := runner.settings.ClaudeBin, runner.claudeArgs(threadID, configFile, effects)
 	if len(runner.settings.ClaudeCommand) > 0 {
 		command, args = runner.settings.ClaudeCommand[0], append(append([]string{}, runner.settings.ClaudeCommand[1:]...), args...)
 	}
@@ -182,7 +183,7 @@ func (runner claudeRunner) RunTurn(ctx context.Context, message InboundMessage, 
 	return turn, nil
 }
 
-func (runner claudeRunner) claudeArgs(threadID, toolsConfig string) []string {
+func (runner claudeRunner) claudeArgs(threadID, toolsConfig string, effects bool) []string {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--permission-mode", "dontAsk", "--permission-prompts", "none",
@@ -196,7 +197,7 @@ func (runner claudeRunner) claudeArgs(threadID, toolsConfig string) []string {
 	// Claude Code records the system prompt on a session's first request, as
 	// Codex applies developer instructions only when a thread is created.
 	args = append(args, "--append-system-prompt", strings.Join([]string{
-		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, contentInstructions, publicEventInstructions, fileLocationInstructions,
+		transportPolicyInstructions(), claudeContextInstructions, inputRequestInstructions, showcaseInstructions, contentInstructions, publicEventInstructions, fileLocationInstructions + effectInstructions(effects),
 	}, "\n"))
 	if runner.settings.Model != "" {
 		args = append(args, "--model", runner.settings.Model)
