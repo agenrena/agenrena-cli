@@ -282,11 +282,12 @@ per call. To read another page, repeat the same filters with
 `--offset <data.next_offset>`. Stop when the offset is null.
 
 Codex and Claude chat bridges expose `list_public_events` directly. Use
-the event's local time and exact `share_url`. Offer registration only when
-`accepts_registration` is true. Approval means customers can apply even at
-zero seats, with no guarantee of confirmation. The `free` mode means walk-in.
-A null `seats_left` indicates walk-in or unlimited capacity. The tool cannot
-read private calendars or registrant details, make bookings or manage events.
+the event's local time and exact `share_url`. Offer in-app registration only
+when `accepts_registration` is true. For `external` events, share `registration_url`
+if present and use the description for participation details. Approval allows
+applications even at zero seats without guaranteeing a spot. The `free` mode
+means walk-in. The tool cannot read private calendars or registrant details,
+make bookings or manage events.
 
 ## Calendar events
 

@@ -21,11 +21,15 @@ func TestPublicEventsToolDoesNotSend(t *testing.T) {
 		if calls > 1 {
 			return nil, errors.New("permission denied")
 		}
-		return map[string]any{"events": []any{map[string]any{"share_url": "https://example.org/s/e/tea/"}}}, nil
+		return map[string]any{"events": []any{map[string]any{
+			"share_url": "https://example.org/s/e/tea/", "mode": "external",
+			"accepts_registration": false, "registration_url": "https://tickets.example.org/tea",
+		}}}, nil
 	}})
 	for _, want := range []bool{true, false} {
 		text, ok, handled, err := tools.call(context.Background(), publicEventsToolName, "id", map[string]any{"query": "tea"})
-		if !handled || ok != want || err != nil || strings.Contains(text, "https://example.org/s/e/tea/") != want || tools.lastToolMessageID != "" || len(tools.sentMessages) != 0 {
+		if !handled || ok != want || err != nil || strings.Contains(text, "https://example.org/s/e/tea/") != want ||
+			strings.Contains(text, "https://tickets.example.org/tea") != want || tools.lastToolMessageID != "" || len(tools.sentMessages) != 0 {
 			t.Fatalf("result=%q ok=%v handled=%v err=%v", text, ok, handled, err)
 		}
 	}
