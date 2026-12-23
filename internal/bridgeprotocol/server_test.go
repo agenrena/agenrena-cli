@@ -276,14 +276,14 @@ func TestPublicEventsRPC(t *testing.T) {
 }
 
 func (backend *fakeBackend) GetContent(_ context.Context, args map[string]any) (map[string]any, error) {
-	return map[string]any{"kind": args["type"], "content": map[string]any{"id": args["id"]}}, nil
+	return map[string]any{"kind": args["type"], "results": []any{map[string]any{"content": map[string]any{"id": args["ids"].([]any)[0]}}}}, nil
 }
 
 func TestContentRPC(t *testing.T) {
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":0,"method":"content/get"}`,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"test","version":"1"},"agent":{"type":"test"}}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"content/get","params":{"type":"post","id":"123"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"content/get","params":{"type":"post","ids":["123"]}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"content/get","params":[]}`,
 		`{"jsonrpc":"2.0","id":4,"method":"shutdown"}`,
 	}, "\n") + "\n"

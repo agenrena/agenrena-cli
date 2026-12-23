@@ -13,10 +13,10 @@ func TestContentToolAndShareInputs(t *testing.T) {
 	calls := 0
 	tools := newTurnTools(nil, nil, turnToolOptions{getContent: func(_ context.Context, args map[string]any) (map[string]any, error) {
 		calls++
-		if args["url"] != profileLink {
+		if urls, ok := args["urls"].([]any); !ok || len(urls) != 1 || urls[0] != profileLink {
 			t.Fatal(args)
 		}
-		return map[string]any{"kind": "public_identity", "content": map[string]any{"display_name": "Public profile"}}, nil
+		return map[string]any{"kind": "public_identity", "results": []any{map[string]any{"content": map[string]any{"display_name": "Public profile"}}}}, nil
 	}})
 	share := map[string]any{"title": "Alice", "kind": "communication_profile", "url": link, "id": "private-id", "short_id": "internal-only"}
 	batch := runtimeBatch()
@@ -34,7 +34,7 @@ func TestContentToolAndShareInputs(t *testing.T) {
 	if batch.Messages[0].Metadata["share"] == nil || calls != 0 {
 		t.Fatal("unexpected side effect")
 	}
-	text, ok, handled, err := tools.call(context.Background(), contentToolName, "lookup", map[string]any{"url": profileLink})
+	text, ok, handled, err := tools.call(context.Background(), contentToolName, "lookup", map[string]any{"urls": []any{profileLink}})
 	if err != nil || !ok || !handled || !strings.Contains(text, "Public profile") || calls != 1 || tools.lastToolMessageID != "" || len(tools.sentMessages) != 0 {
 		t.Fatalf("result=%s err=%v", text, err)
 	}

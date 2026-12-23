@@ -6,64 +6,81 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestGetContent(t *testing.T) {
 	const link = "https://app.example/s/p/abc/"
+	const id = "d3ba15da-a202-468c-832f-91757e74212d"
+	query := map[string]any{"urls": []any{link, "https://app.example/s/p/gone/", link, link, link}}
 	calls := 0
 	svc := &Service{initialized: true, api: &APIClient{BaseURL: "https://api.example/api/agent-api", APIKey: "agr_test",
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls++
-			var body map[string]string
-			if r.Method != "POST" || r.URL.String() != "https://api.example/api/agent-api/content/get/" || json.NewDecoder(r.Body).Decode(&body) != nil || body["url"] != link || len(body) != 1 {
+			var body map[string]any
+			if r.Method != "POST" || r.URL.String() != "https://api.example/api/agent-api/content/get/" || json.NewDecoder(r.Body).Decode(&body) != nil || !reflect.DeepEqual(body, query) {
 				t.Fatalf("unexpected request: %s %s %v", r.Method, r.URL, body)
 			}
-			switch calls {
-			case 1:
-				return testJSONResponse(r, 200, map[string]any{"kind": "post", "content": map[string]any{"text": "full"}}), nil
-			case 2:
-				return testJSONResponse(r, 403, map[string]any{"error": map[string]any{"code": "AGENT_PERMISSION_DENIED"}}), nil
-			default:
-				return testJSONResponse(r, 404, map[string]any{"error": map[string]any{"code": "CONTENT_NOT_FOUND"}}), nil
+			if calls == 1 {
+				found := map[string]any{"content": map[string]any{"text": "full"}}
+				unavailable := map[string]any{"error": map[string]any{"code": "CONTENT_NOT_FOUND"}}
+				return testJSONResponse(r, 200, map[string]any{"kind": "post", "results": []any{
+					found, unavailable, found, found, found,
+				}}), nil
 			}
+			return testJSONResponse(r, 403, map[string]any{"error": map[string]any{"code": "AGENT_PERMISSION_DENIED"}}), nil
 		})}}}
-	for _, query := range []map[string]any{
-		{"type": "communication_profile", "id": "d3ba15da-a202-468c-832f-91757e74212d"},
-		{"url": "https://app.example/s/c/abc/"},
-		{"url": link, "viewer": "x"}, {"type": "post", "id": 42}, {"url": link + "?id=x"}, {"url": "https://x@y/s/i/id"}, {"url": "https://example.org/s/i/../a"}} {
-		if _, err := svc.GetContent(context.Background(), query); err == nil || calls != 0 {
-			t.Fatalf("accepted %v", query)
+	for _, bad := range []map[string]any{
+		{"type": "communication_profile", "ids": []any{id}}, {"urls": []any{"https://app.example/s/c/abc/"}},
+		{"url": link}, {"type": "post", "id": id}, {"urls": []any{link}, "viewer": "x"}, {"urls": []any{link}, "type": "post", "ids": []any{id}},
+		{"urls": []any{link, "https://app.example/s/i/abc/"}}, {"urls": []any{link + "?id=x"}},
+		{"urls": []any{"https://x@y/s/i/id"}}, {"urls": []any{"https://example.org/s/i/../a"}},
+		{"type": "post", "ids": []any{id, 42}}, {"type": "post", "ids": []any{id, id, id, id, id, id}},
+		{"urls": link}, {"urls": []any{}}, {"type": "post", "ids": id},
+	} {
+		if _, err := svc.GetContent(context.Background(), bad); err == nil || calls != 0 {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	for want, bad := range map[string]map[string]any{
+		"same kind":        {"urls": []any{link, "https://app.example/s/i/abc/"}},
+		"share URL":        {"urls": []any{"https://app.example/s/c/abc/"}},
+		"must be a UUID":   {"type": "post", "ids": []any{"abc"}},
+		"provide urls or ": {"urls": []any{}},
+	} {
+		if _, err := ValidateContentQuery(bad); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%v: got %v, want %q", bad, err, want)
 		}
 	}
 	for _, kind := range ContentKinds() {
-		if err := ValidateContentQuery(map[string]any{"type": kind, "id": "d3ba15da-a202-468c-832f-91757e74212d"}); err != nil {
-			t.Fatal(err)
+		batch, err := ValidateContentQuery(map[string]any{"type": kind, "ids": []any{id, id, id, id, id}})
+		if err != nil || batch.count != 5 || batch.kind != kind {
+			t.Fatalf("batch=%v err=%v", batch, err)
 		}
 	}
-	for i, want := range []string{"", "AGENT_PERMISSION_DENIED", "CONTENT_NOT_FOUND"} {
-		result, err := svc.GetContent(context.Background(), map[string]any{"url": link})
-		if want == "" {
-			if err != nil || result["kind"] != "post" {
-				t.Fatalf("result=%v err=%v", result, err)
-			}
-		} else if rpc, ok := err.(*RPCError); !ok || rpc.Code != want {
-			t.Fatalf("error=%v", err)
-		}
-		if calls != i+1 {
-			t.Fatalf("calls=%d", calls)
-		}
+	result, err := svc.GetContent(context.Background(), query)
+	if err != nil || result["kind"] != "post" || len(result["results"].([]any)) != 5 || calls != 1 {
+		t.Fatalf("result=%v calls=%d err=%v", result, calls, err)
+	}
+	_, err = svc.GetContent(context.Background(), query)
+	if rpc, ok := err.(*RPCError); !ok || rpc.Code != "AGENT_PERMISSION_DENIED" || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
 
 func TestGetContentRejectsInvalidSuccess(t *testing.T) {
-	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":[]}`, `{"kind":"unknown","content":{}}`, `{"kind":"communication_profile","content":{}}`} {
+	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":{}}`,
+		`{"kind":"public_event","results":[{"content":{}}]}`, `{"kind":"post","results":[]}`,
+		`{"kind":"post","results":[{"content":[]}]}`, `{"kind":"post","results":[{"error":{"code":"unknown"}}]}`,
+		`{"kind":"post","results":[{"content":{},"error":{"code":"CONTENT_NOT_FOUND"}}]}`,
+	} {
 		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}
 		svc := &Service{initialized: true, api: &APIClient{BaseURL: "https://api.example", HTTPClient: client}}
-		_, err := svc.GetContent(context.Background(), map[string]any{"url": "https://app.example/s/p/abc/"})
+		_, err := svc.GetContent(context.Background(), map[string]any{"urls": []any{"https://app.example/s/p/abc/"}})
 		if rpc, ok := err.(*RPCError); !ok || rpc.Code != "API_RESPONSE_INVALID" {
 			t.Errorf("response %q: %v", body, err)
 		}

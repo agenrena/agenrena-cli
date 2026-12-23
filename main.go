@@ -35,6 +35,12 @@ func run(ctx context.Context, args []string) error {
 		return runAuth(ctx, args[1:])
 	case "businesses":
 		return runBusinesses(ctx, args[1:])
+	case "list_saved_businesses":
+		return runBusinessList(ctx, "saved", args[1:])
+	case "search_business_lists":
+		return runBusinessList(ctx, "search", args[1:])
+	case "read_business_list":
+		return runBusinessList(ctx, "get", args[1:])
 	case "community":
 		return runCommunity(ctx, args[1:])
 	case "claude":
@@ -104,6 +110,9 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena discovery tasks get --task-id <uuid>")
 	fmt.Fprintln(out, "  agenrena businesses taxonomy")
 	fmt.Fprintln(out, "  agenrena businesses search --json <object>")
+	fmt.Fprintln(out, "  agenrena businesses saved [--json <object>]       (alias: list_saved_businesses)")
+	fmt.Fprintln(out, "  agenrena businesses lists search --json <object>  (query, alias: search_business_lists)")
+	fmt.Fprintln(out, "  agenrena businesses lists get --json <object>     (list_id or url, alias: read_business_list)")
 	fmt.Fprintln(out, "  agenrena businesses knowledge get")
 	fmt.Fprintln(out, "  agenrena businesses knowledge update --json <object>")
 	fmt.Fprintln(out, "  agenrena community drafts list")
@@ -128,8 +137,8 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena plans items update --plan-id <uuid> --item-id <uuid> --expected-revision <revision> --json <json>")
 	fmt.Fprintln(out, "  agenrena plans items delete --plan-id <uuid> --item-id <uuid> --expected-revision <revision>")
 	fmt.Fprintln(out, "  agenrena plans items reorder --plan-id <uuid> --expected-revision <revision> --json <json>")
-	fmt.Fprintln(out, "  agenrena content get --url <share-url>  (alias: agenrena get_content)")
-	fmt.Fprintln(out, "  agenrena content get --type <post|public_event|public_identity> --id <uuid>")
+	fmt.Fprintln(out, "  agenrena content get --json <object>  (alias: agenrena get_content)")
+	fmt.Fprintln(out, "    Provide urls or type and ids for 1-5 items of one kind (post, public_event, public_identity).")
 	fmt.Fprintln(out, "  agenrena spaces list")
 	fmt.Fprintln(out, "  agenrena spaces get --space-id <uuid>")
 	fmt.Fprintln(out, "  agenrena spaces posts list --space-id <uuid> [--after <RFC3339>] [--cursor <cursor>]")

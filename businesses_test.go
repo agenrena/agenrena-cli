@@ -236,3 +236,72 @@ func TestEndpointURLPreservesQuery(t *testing.T) {
 		t.Fatalf("endpointURL() = %q, want %q", got, want)
 	}
 }
+
+func TestBusinessListCommands(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENRENA_API_BASE", "https://example.invalid/api/agent-api")
+	if err := saveCredentials(&Credentials{APIKey: "agr_test"}); err != nil {
+		t.Fatal(err)
+	}
+	const lists = `{"lists":[{"list_id":"abc","name":"親子友善","author":"小安","business_count":31}]}`
+	const page = `{"list":{"name":"親子友善"},"total":31,"offset":0,"next_offset":30,"results":[{"identity_id":"shop","name":"咖啡","note":"二樓","can_inquire":false}]}`
+	const denied = `{"error":{"code":"AGENT_PERMISSION_DENIED","params":{"required_permission":"directory.read"}}}`
+	for _, tc := range []struct {
+		command, path, input string
+		status               int
+		response             string
+	}{
+		{"businesses saved", "saved", "", 200, `{"total":0,"results":[],"next_offset":null}`},
+		{"businesses saved", "saved", `{}`, 200, `{"total":1,"results":[{"note":"私人備註","can_inquire":false}]}`},
+		{"list_saved_businesses", "saved", `{"offset":30,"latitude":25.03,"longitude":121.54}`, 200, `{"results":[]}`},
+		{"businesses saved", "saved", `{}`, 403, `{"error":{"code":"AGENT_PERMISSION_DENIED","params":{"required_permission":"saved_businesses.read"}}}`},
+		{"businesses lists search", "lists/search", `{"query":"小安 親子"}`, 200, lists},
+		{"search_business_lists", "lists/search", `{"query":"親子"}`, 200, lists},
+		{"businesses lists get", "lists/get", `{"list_id":"abc","latitude":25.03,"longitude":121.54}`, 200, page},
+		{"read_business_list", "lists/get", `{"url":"https://app.example/s/list/abc/","offset":30}`, 200, `{"total":31,"offset":30,"next_offset":null,"results":[{"can_inquire":true}]}`},
+		{"businesses lists get", "lists/get", `{"list_id":"abc"}`, 403, denied},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			args := strings.Fields(tc.command)
+			if tc.input != "" {
+				args = append(args, "--json", tc.input)
+			} else {
+				tc.input = "{}"
+			}
+			calls := 0
+			http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != "POST" || r.URL.String() != "https://example.invalid/api/agent-api/businesses/"+tc.path+"/" || r.Header.Get("Authorization") != "Bearer agr_test" {
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL)
+				}
+				var got, want map[string]json.RawMessage
+				if json.Unmarshal([]byte(tc.input), &want) != nil || r.Body == nil || json.NewDecoder(r.Body).Decode(&got) != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("unexpected body %s, want %s", got, tc.input)
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
+			})
+			checkBusinessCommand(t, args, tc.status, tc.response)
+			if calls != 1 {
+				t.Fatalf("got %d requests", calls)
+			}
+		})
+	}
+}
+
+func TestBusinessListUsage(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	for _, args := range [][]string{
+		{"businesses", "lists"}, {"businesses", "lists", "delete"}, {"businesses", "lists", "search"},
+		{"businesses", "saved", "--json", `{"owner_identity_id":"other"}`},
+		{"list_saved_businesses", "--json", `{"list_id":"x"}`},
+		{"list_saved_businesses", "--json", `{"latitude":25}`},
+		{"read_business_list", "--json", `{"list_id":"x","url":"https://example.com"}`},
+		{"search_business_lists", "--json", "{}"}, {"read_business_list", "--json", "{}"},
+	} {
+		if err := run(context.Background(), args); err == nil || buildErrorEnvelope(err).Error.Code != "USAGE_ERROR" {
+			t.Errorf("expected usage error before authentication for %v, got %v", args, err)
+		}
+	}
+}
