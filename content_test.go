@@ -13,13 +13,15 @@ import (
 func TestContentCommands(t *testing.T) {
 	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENRENA_API_BASE", "https://api.example/api/agent-api")
-	share := "https://app.example/s/c/abc/"
+	share := "https://app.example/s/i/abc/"
 	for _, args := range [][]string{
 		{"content"}, {"content", "list"}, {"content", "get"}, {"get_content", "--url", share, "--id", testEventID},
 		{"get_content", "--id", testEventID}, {"get_content", "--type", "post", "--id", "bcr_customer"},
 		{"get_content", "--type", "user", "--id", testEventID}, {"get_content", "--viewer", "other"},
 		{"get_content", "--url", share, "--url", share}, {"get_content", "--url", "file:///s/p/x"},
 		{"get_content", "--url", "https://app.example/s/plan/abc/"},
+		{"get_content", "--url", "https://app.example/s/c/abc/"},
+		{"content", "get", "--type", "communication_profile", "--id", testEventID},
 	} {
 		if err := run(context.Background(), args); err == nil || buildErrorEnvelope(err).Error.Code != "USAGE_ERROR" {
 			t.Errorf("%v: %v", args, err)
@@ -35,7 +37,7 @@ func TestContentCommands(t *testing.T) {
 		want map[string]string
 		kind string
 	}{
-		{[]string{"content", "get", "--url", share}, map[string]string{"url": share}, "communication_profile"},
+		{[]string{"content", "get", "--url", share}, map[string]string{"url": share}, "public_identity"},
 		{[]string{"get_content", "--type", "public_identity", "--id", testEventID}, map[string]string{"type": "public_identity", "id": testEventID}, "public_identity"},
 	} {
 		calls := 0

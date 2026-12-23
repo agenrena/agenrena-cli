@@ -29,7 +29,10 @@ func TestGetContent(t *testing.T) {
 				return testJSONResponse(r, 404, map[string]any{"error": map[string]any{"code": "CONTENT_NOT_FOUND"}}), nil
 			}
 		})}}}
-	for _, query := range []map[string]any{{"url": link, "viewer": "x"}, {"type": "post", "id": 42}, {"url": link + "?id=x"}, {"url": "https://x@y/s/c/id"}, {"url": "https://example.org/s/i/../a"}} {
+	for _, query := range []map[string]any{
+		{"type": "communication_profile", "id": "d3ba15da-a202-468c-832f-91757e74212d"},
+		{"url": "https://app.example/s/c/abc/"},
+		{"url": link, "viewer": "x"}, {"type": "post", "id": 42}, {"url": link + "?id=x"}, {"url": "https://x@y/s/i/id"}, {"url": "https://example.org/s/i/../a"}} {
 		if _, err := svc.GetContent(context.Background(), query); err == nil || calls != 0 {
 			t.Fatalf("accepted %v", query)
 		}
@@ -55,7 +58,7 @@ func TestGetContent(t *testing.T) {
 }
 
 func TestGetContentRejectsInvalidSuccess(t *testing.T) {
-	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":[]}`, `{"kind":"unknown","content":{}}`} {
+	for _, body := range []string{"", "null", "{", "{}", `{"kind":"post","content":[]}`, `{"kind":"unknown","content":{}}`, `{"kind":"communication_profile","content":{}}`} {
 		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}

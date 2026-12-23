@@ -20,6 +20,7 @@ const (
 func TestEventUsage(t *testing.T) {
 	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
 	for _, args := range [][]string{
+		{"events", "search", "--json", "{}"}, {"search_public_events"},
 		{"events", "public", "--host", "other"}, {"list_public_events", "--offset", "-1"},
 		{"list_public_events", "--offset", "1.2"}, {"events", "public", "--query", " "},
 		{"events", "public", "--query", "abc", "--query", "def"}, {"list_public_events", "--end", eventEnd},
@@ -148,5 +149,35 @@ func TestEventCommands(t *testing.T) {
 				t.Errorf("unexpected data.%s", tc.key)
 			}
 		})
+	}
+}
+
+func TestPersonalEventSearch(t *testing.T) {
+	t.Setenv("AGENRENA_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENRENA_API_BASE", "https://example.invalid/api/agent-api")
+	if err := saveCredentials(&Credentials{APIKey: "agr_test"}); err != nil {
+		t.Fatal(err)
+	}
+	const response = `{"results":[{"id":"event-id","host_identity_id":"host-id","can_inquire":true,"summary":"親子體驗"}]}`
+	const filters = `{"city_id":9007199254740993,"query":"親子"}`
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	calls := 0
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != "POST" || r.URL.RequestURI() != "/api/agent-api/public-events/search/" || r.Header.Get("Authorization") != "Bearer agr_test" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL)
+		}
+		var body map[string]json.RawMessage
+		if json.NewDecoder(r.Body).Decode(&body) != nil || string(body["city_id"]) != "9007199254740993" || string(body["query"]) != `"親子"` {
+			t.Fatalf("bad event search body: %v", body)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+	})
+	for _, args := range [][]string{{"events", "search", "--json", filters}, {"search_public_events", "--json", filters}} {
+		checkBusinessCommand(t, args, 200, response)
+	}
+	if calls != 2 {
+		t.Fatalf("got %d requests, want 2", calls)
 	}
 }

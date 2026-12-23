@@ -21,23 +21,10 @@ func runBusinesses(ctx context.Context, args []string) error {
 }
 
 func runBusinessDirectory(ctx context.Context, args []string) error {
-	// Preserve 64-bit city IDs when forwarding filters to the directory.
-	var body map[string]json.RawMessage
 	if args[0] == "search" {
-		raw, err := requiredJSONOptionValue(args[1:], "businesses search")
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal([]byte(raw), &body); err != nil {
-			return wrapError("JSON_INVALID", "input must be a JSON object", err)
-		}
-		if body == nil {
-			return &cliError{Code: "JSON_INVALID_TYPE", Message: "input must be a JSON object", Recoverable: true}
-		}
-		if len(body) == 0 {
-			return usageError("provide a query or search criteria")
-		}
-	} else if len(args) != 1 {
+		return runDirectorySearch(ctx, args[1:], "businesses search", "/businesses/search/")
+	}
+	if len(args) != 1 {
 		return usageError("businesses taxonomy takes no arguments")
 	}
 	client, err := authenticatedClient()
@@ -45,12 +32,34 @@ func runBusinessDirectory(ctx context.Context, args []string) error {
 		return err
 	}
 	var result any
-	if args[0] == "taxonomy" {
-		err = client.get(ctx, "/businesses/taxonomy/", &result)
-	} else {
-		err = client.post(ctx, "/businesses/search/", body, &result)
+	if err := client.get(ctx, "/businesses/taxonomy/", &result); err != nil {
+		return err
 	}
+	return writeOK(result)
+}
+
+func runDirectorySearch(ctx context.Context, args []string, command, endpoint string) error {
+	// Preserve 64-bit city IDs when forwarding filters to the directory.
+	var body map[string]json.RawMessage
+	raw, err := requiredJSONOptionValue(args, command)
 	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		return wrapError("JSON_INVALID", "input must be a JSON object", err)
+	}
+	if body == nil {
+		return &cliError{Code: "JSON_INVALID_TYPE", Message: "input must be a JSON object", Recoverable: true}
+	}
+	if len(body) == 0 {
+		return usageError("provide a query or search criteria")
+	}
+	client, err := authenticatedClient()
+	if err != nil {
+		return err
+	}
+	var result any
+	if err := client.post(ctx, endpoint, body, &result); err != nil {
 		return err
 	}
 	return writeOK(result)

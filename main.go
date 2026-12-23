@@ -54,6 +54,8 @@ func run(ctx context.Context, args []string) error {
 		return runDiscovery(ctx, args[1:])
 	case "events":
 		return runEvents(ctx, args[1:])
+	case "search_public_events":
+		return eventsSearch(ctx, args[1:])
 	case "list_public_events":
 		return eventsPublic(ctx, args[1:])
 	case "list_events":
@@ -109,6 +111,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena community drafts create --title <title> [--text <text>]")
 	fmt.Fprintln(out, "  agenrena community drafts update --draft-id <id> --base-revision <revision> --text <text>")
 	fmt.Fprintln(out, "  agenrena community drafts add-image --draft-id <id> --base-revision <revision> --file <path>")
+	fmt.Fprintln(out, "  agenrena events search --json <object>  (alias: agenrena search_public_events)")
 	fmt.Fprintln(out, "  agenrena events public [--query <title>] [--start <RFC3339> --end <RFC3339>] [--offset <n>]  (alias: agenrena list_public_events)")
 	fmt.Fprintln(out, "  agenrena events list --start <RFC3339> --end <RFC3339>  (alias: agenrena list_events)")
 	fmt.Fprintln(out, "  agenrena events get --event-id <uuid>                 (alias: agenrena get_event)")
@@ -126,7 +129,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena plans items delete --plan-id <uuid> --item-id <uuid> --expected-revision <revision>")
 	fmt.Fprintln(out, "  agenrena plans items reorder --plan-id <uuid> --expected-revision <revision> --json <json>")
 	fmt.Fprintln(out, "  agenrena content get --url <share-url>  (alias: agenrena get_content)")
-	fmt.Fprintln(out, "  agenrena content get --type <post|public_event|public_identity|communication_profile> --id <uuid>")
+	fmt.Fprintln(out, "  agenrena content get --type <post|public_event|public_identity> --id <uuid>")
 	fmt.Fprintln(out, "  agenrena spaces list")
 	fmt.Fprintln(out, "  agenrena spaces get --space-id <uuid>")
 	fmt.Fprintln(out, "  agenrena spaces posts list --space-id <uuid> [--after <RFC3339>] [--cursor <cursor>]")

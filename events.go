@@ -16,6 +16,8 @@ func runEvents(ctx context.Context, args []string) error {
 		return usageError("missing events command")
 	}
 	switch args[0] {
+	case "search":
+		return eventsSearch(ctx, args[1:])
 	case "public":
 		return eventsPublic(ctx, args[1:])
 	case "list":
@@ -25,6 +27,10 @@ func runEvents(ctx context.Context, args []string) error {
 	default:
 		return usageError(fmt.Sprintf("unknown events command %q", args[0]))
 	}
+}
+
+func eventsSearch(ctx context.Context, args []string) error {
+	return runDirectorySearch(ctx, args, "events search", "/public-events/search/")
 }
 
 func eventListQuery(args []string) (url.Values, error) {

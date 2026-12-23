@@ -839,7 +839,7 @@ which is passed with the local path so Codex can associate images with answer
 fields. Ordinary text is not inferred to be a form submission; malformed or
 unsupported submission metadata stops that turn with a diagnostic.
 
-Dynamic-tool schema version 8 adds `get_content`. On first load,
+Dynamic-tool schema version 9 removes communication card lookup from `get_content`. On first load,
 the Codex and Claude chat bridges start fresh model sessions for older tool
 schemas. Completed-message IDs, pending replies and existing Agenrena chat
 history remain intact.

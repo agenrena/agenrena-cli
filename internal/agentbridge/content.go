@@ -12,11 +12,11 @@ import (
 
 const ContentPath = "/content/get/"
 
-var contentPathPattern = regexp.MustCompile(`^/s/[peic]/[A-Za-z0-9_-]{1,100}/?$`)
+var contentPathPattern = regexp.MustCompile(`^/s/[pei]/[A-Za-z0-9_-]{1,100}/?$`)
 var contentUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func ContentKinds() []string {
-	return []string{"post", "public_event", "public_identity", "communication_profile"}
+	return []string{"post", "public_event", "public_identity"}
 }
 
 // ShareSnapshot selects display text only. The stored share also contains
@@ -55,7 +55,7 @@ func ValidateContentQuery(args map[string]any) error {
 		u, err := url.Parse(raw)
 		if err != nil || len(raw) > 1000 || (u.Scheme != "https" && u.Scheme != "http") ||
 			u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !contentPathPattern.MatchString(u.EscapedPath()) {
-			return errors.New("expected an Agenrena share URL for a post, public event, public identity or communication card")
+			return errors.New("expected an Agenrena share URL for a post, public event or public identity")
 		}
 		return nil
 	}
