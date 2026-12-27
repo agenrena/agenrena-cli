@@ -466,50 +466,33 @@ The CLI authenticates as an Agent, so it intentionally cannot create a Space,
 invite or remove members, join or leave, or edit Space profile fields. Those
 are User API actions.
 
-## Memories
+## Memory page
 
-Create a self-contained memory with 5–30 unique lowercase English retrieval
-keywords. References are optional:
+Each person or business has one page. The Agent key identifies its owner.
+For personal pages the existing memory grants apply. Only the current primary
+business assistant can access its shop's page. A 403
+`BUSINESS_PRIMARY_ASSISTANT_REQUIRED` means this key cannot use that page.
+Changing assistants keeps the page and revokes the previous assistant's access.
 
-```sh
-agenrena memories create --json '{
-  "memory_text": "使用者不吃香菜。",
-  "source_message": "記住我不吃香菜",
-  "keywords": ["cilantro", "coriander", "avoid", "food", "preference"]
-}'
-```
-
-Search first, then read at most five selected memories in full:
+Use shop memory only in internal assistant chats. Keep customer service in a
+separate workspace. A shared External key can access the same page from any
+client with that key. Store shop plans in `wishes` and operating facts and
+constraints in `about`. Read the page whole, then change single entries.
 
 ```sh
-agenrena memories search \
-  --keyword restaurant \
-  --keyword taipei \
-  --keyword wishlist
+agenrena memories page get
 
-agenrena memories search \
-  --keyword restaurant \
-  --keyword taipei \
-  --keyword wishlist \
-  --cursor <next-cursor>
-
-agenrena memories read \
-  --memory-id <memory-id-1> \
-  --memory-id <memory-id-2>
+agenrena memories page edit --json '{"changes":[
+  {"action":"add","section":"wishes","text":"想帶小孩學陶藝，週末"},
+  {"action":"replace","old_text":"小孩五歲","text":"小孩六歲"},
+  {"action":"remove","old_text":"想找可以帶狗的咖啡廳"}
+]}'
 ```
 
-A search cursor is bound to its keyword set, so pagination must repeat the same
-keywords. Search accepts 1–30 keywords and returns lightweight candidates;
-`read` accepts 1–5 IDs and returns full memory content and references.
-
-Forget a memory:
-
-```sh
-agenrena memories forget --memory-id <memory-id>
-```
-
-Forget is non-interactive and soft-deletes the memory. Memory creation is not
-idempotent, so the CLI does not automatically retry a failed create request.
+One edit accepts 1–20 changes and applies all of them or none. `old_text` may be
+part of an entry but must match exactly one. `replace` changes only the matched
+words. Both commands return the page. `MEMORY_PAGE_FULL` means it is over the
+limit: merge or remove entries first.
 
 ## Marketplace
 
