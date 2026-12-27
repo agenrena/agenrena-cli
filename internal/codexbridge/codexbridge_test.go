@@ -492,6 +492,17 @@ func TestCodexRunnerReturnsFinalAnswerAndRefreshesSender(t *testing.T) {
 	}
 }
 
+func TestSystemTaskIsMarkedInTransportMetadata(t *testing.T) {
+	for _, task := range []string{"daily_check", "business_check", ""} {
+		message := InboundMessage{ID: "m1", Route: "r", Sender: Sender{ID: "agenrena-daily-check"}, Text: "check", SystemTask: task}
+		entry := mapValue(transportMetadataContext(message)["agenrena_transport_metadata"])
+		fields := decodeMap(json.RawMessage(stringValue(entry["value"])))
+		if got, marked := fields["system_task"]; stringValue(got) != task || marked != (task != "") {
+			t.Errorf("system_task = %v (present %v), want %q", got, marked, task)
+		}
+	}
+}
+
 func TestTurnInputsPreservesTransportLikeText(t *testing.T) {
 	message := InboundMessage{
 		ID: "m1", Route: "r", Sender: Sender{ID: "guest-id"},

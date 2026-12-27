@@ -104,6 +104,7 @@ type IncomingMessage struct {
 	DelegationID        string              `json:"delegationId,omitempty"`
 	DelegationBootstrap map[string]any      `json:"delegationBootstrap,omitempty"`
 	RecentConversation  string              `json:"recentConversation,omitempty"`
+	SystemTask          string              `json:"systemTask,omitempty"`
 	Capabilities        map[string]any      `json:"capabilities,omitempty"`
 }
 

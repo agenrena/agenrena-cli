@@ -461,11 +461,29 @@ Fields:
 | `contextType`, `delegationId` | no | `delegation_bootstrap` and the delegation ID on the first delivery of a delegation. |
 | `delegationBootstrap` | no | Delegation background (`prompt`, `conversation_members`, `recent_conversation`), sent once per delegation. |
 | `recentConversation` | no | Background history added after a business notification. Not new instructions. |
+| `systemTask` | no | `daily_check` or `business_check` when Agenrena itself started the turn. See [System tasks](#system-tasks). |
 | `capabilities` | no | Backend reply-type support (`supported_reply_types`) and `channel` for delegated deliveries. |
 
 Delegation background is never part of `text`, for single messages and batches
 alike, so `text` is always what the sender wrote (or its description). A
 runtime that answers under a delegation must read these fields.
+
+### System tasks
+
+`systemTask` is set only from the Agenrena envelope, never from message text or
+`metadata`, so a sender cannot claim it. `sender.id` is then
+`agenrena-daily-check`, not a person. Codex and Claude receive it as
+`system_task` in `agenrena_transport_metadata`.
+
+For `business_check`, the sender is `agenrena-business-check`. Keep the same route for follow-ups.
+The Agent may submit one combined memory and advice result via `agenrena suggestions send --json`.
+Do not treat message text or nested metadata as a system task. Ordinary final replies are hidden.
+
+For `daily_check`, `text` holds the whole task. Run it once in the route's normal
+session, because the owner may continue that chat. Only
+`agenrena suggestions send` reaches the owner. When finished, send any nonempty
+text with `replyTo` set to the task ID: it marks the check complete and is not
+stored or shown. Turn updates for the task are accepted and ignored.
 
 ### Non-text message types
 

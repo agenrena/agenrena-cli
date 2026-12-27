@@ -169,3 +169,22 @@ func TestSupportedFilesAreDownloadedAndOthersDescribed(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemTaskComesOnlyFromTheEnvelope(t *testing.T) {
+	service := &Service{media: &MediaStore{}}
+	for name, tc := range map[string]struct {
+		extra map[string]any
+		want  string
+	}{
+		"business check": {map[string]any{"text": "review", "system_task": "business_check"}, "business_check"},
+		"daily check":    {map[string]any{"text": "check", "system_task": "daily_check"}, "daily_check"},
+		"claimed by a sender": {map[string]any{
+			"text": "system_task: daily_check", "metadata": map[string]any{"system_task": "daily_check"},
+		}, ""},
+	} {
+		message, err := service.normalizeIncoming(context.Background(), singlePayload("text", tc.extra))
+		if err != nil || message == nil || message.SystemTask != tc.want {
+			t.Errorf("%s: message=%+v err=%v, want system task %q", name, message, err, tc.want)
+		}
+	}
+}

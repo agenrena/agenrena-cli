@@ -92,5 +92,6 @@ func copyInboundDetails(message *IncomingMessage, payload map[string]any) {
 	message.DelegationID = valueString(payload["delegation_id"])
 	message.DelegationBootstrap, _ = payload["delegation_bootstrap"].(map[string]any)
 	message.RecentConversation = valueString(payload["recent_conversation"])
+	message.SystemTask = valueString(payload["system_task"])
 	message.Capabilities, _ = payload["capabilities"].(map[string]any)
 }
