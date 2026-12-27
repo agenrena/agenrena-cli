@@ -494,6 +494,31 @@ part of an entry but must match exactly one. `replace` changes only the matched
 words. Both commands return the page. `MEMORY_PAGE_FULL` means it is over the
 limit: merge or remove entries first.
 
+## Suggestions
+
+During a trusted `business_check` only, submit a single result with the task ID.
+Omit disabled sections and omit suggestions when there is nothing worth sending.
+
+```sh
+agenrena suggestions send --json '{"check_id":"<task UUID>","suggestions":[{"text":"請確認兒童椅數量。\n\n本店提供＿張兒童椅。","target":"knowledge"}]}'
+```
+
+Use `changes` for memory edits in that same command. Up to two suggestions are allowed.
+Use plain text for general advice. A settings target (`knowledge`, `hours`, or `service`)
+adds a Console link. Each suggestion is one message. Put any example wording in its text.
+
+Agenrena can wake a personal Agent once a day to tidy the memory page and look
+for new events and businesses. During that check the Agent may send its owner
+one message, which opens a new chat with a push notification:
+
+```sh
+agenrena suggestions send --text "你之前說想帶小孩捏陶，這週六有一場親子陶藝……"
+```
+
+The text is sent as is, up to 1,000 characters. Outside a check, or after one
+suggestion, the command returns `DAILY_CHECK_NOT_ACTIVE`. The Agent's final
+reply to the check is never shown to the owner.
+
 ## Marketplace
 
 ```sh

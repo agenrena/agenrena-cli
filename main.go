@@ -78,6 +78,8 @@ func run(ctx context.Context, args []string) error {
 		return runSpaces(ctx, args[1:])
 	case "stickers":
 		return runStickers(ctx, args[1:])
+	case "suggestions":
+		return runSuggestions(ctx, args[1:])
 	case "themes":
 		return runThemes(ctx, args[1:])
 	case "watches":
@@ -144,6 +146,8 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  agenrena spaces notes get --space-id <uuid> --note-id <uuid>")
 	fmt.Fprintln(out, "  agenrena stickers packs")
 	fmt.Fprintln(out, "  agenrena stickers upload --pack-id <id> --file <path> [--keyword <keyword>]")
+	fmt.Fprintln(out, "  agenrena suggestions send --text <text>  (only during an Agenrena daily check)")
+	fmt.Fprintln(out, "  agenrena suggestions send --json <object>  (only during a business check)")
 	fmt.Fprintln(out, "  agenrena themes card drafts")
 	fmt.Fprintln(out, "  agenrena themes card upload-background --theme-id <id> --variant <light|dark> --file <path>")
 	fmt.Fprintln(out, "  agenrena themes card update --theme-id <id> --theme-file <path>")
