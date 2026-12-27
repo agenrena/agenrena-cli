@@ -137,7 +137,7 @@ agent command behavior.
 Successful response:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.28.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true,"contentGet":true,"assistantEffects":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"serverInfo":{"name":"agenrena-agent-bridge","version":"0.29.0"},"state":"connected","capabilities":{"inboundMedia":true,"outboundMedia":true,"outboundFiles":true,"outboundLocations":true,"messageTypes":["text","image","sticker","showcase","audio","video","file","location","gift","share","batch"],"handoff":true,"calls":true,"turnUpdates":true,"publicEvents":true,"contentGet":true,"assistantEffects":true}}}
 ```
 
 An agent-metadata registration failure may be returned as a warning when the
